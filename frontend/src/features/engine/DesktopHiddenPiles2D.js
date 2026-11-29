@@ -108,14 +108,25 @@ export const DesktopPilesDrawer2D = ({ open, onClose, showAll, setShowAll, onDra
   // PILES tab, stop before reaching the window; menus aren't in the table.)
   const live = useRef({});
   live.current = { onClose };
+  // Only a real click counts: a drag (say a hand card dropped onto a drawer
+  // pile) also ends in a click on the table, which mustn't close the drawer.
   useEffect(() => {
     if (!open) return;
+    let down = null;
+    const onDown = (e) => { down = { x: e.clientX, y: e.clientY }; };
     const onWindowClick = (e) => {
+      const moved = !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5;
+      down = null;
+      if (moved) return;
       const table = ref.current?.offsetParent;
       if (table && table.contains(e.target) && !ref.current.contains(e.target)) live.current.onClose();
     };
+    window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("click", onWindowClick);
-    return () => window.removeEventListener("click", onWindowClick);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("click", onWindowClick);
+    };
   }, [open]);
 
   const hidden = totalAll - piles.length;
