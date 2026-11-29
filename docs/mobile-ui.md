@@ -153,6 +153,17 @@ drag onto and off them, including to and from the spread. Engine support:
 The drawer is laid out on the 3D table's tilted surface, its right edge pulled
 in so the magnified bottom stays on screen.
 
+### On the 2D table
+
+`DesktopHiddenPiles2D.js`: the same piles, order (`hiddenPilesOrder`) and Show
+all, in a panel on the right edge that the PILES tab opens and closes (no
+hover or mid-drag opening: the 2D drag library measures its drop targets when
+a drag starts, and has no wrapping grids). Each pile is a real 2D region
+(droppable id `_drawer2d_<groupId>`, resolved by `useGetRegionFromId`), so
+cards drag onto and off it; the eye opens the pile in Browse (and closes the
+drawer, which would cover Browse's controls), the bars its menu. Table regions
+under the open drawer take no drops.
+
 ## The ☰ menu
 
 Full screen (`MobileFullMenu.js`): the Menu / View / Builder menus and a

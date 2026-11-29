@@ -47,7 +47,7 @@ export const desktopDrawerSlideMs = SLIDE_MS;
 // playerN for any player) first, then the rest by name. (The game definition's
 // own group order can't be used: it is stored as a JSON object, whose keys the
 // database reorders.)
-const useDrawerPiles = (showAll) => {
+export const useDrawerPiles = (showAll) => {
   const layout = useLayout();
   const formatGroupId = useFormatGroupId();
   const gameDef = useGameDefinition();
@@ -269,7 +269,7 @@ export const useDesktopDrawerState = ({ tableRef, enabled }) => {
   return { open, setOpen, expanded, panelRef, setExpanded };
 };
 
-const IconButton = ({ icon, title, onClick }) => {
+export const DrawerIconButton = ({ icon, title, onClick }) => {
   const [hover, setHover] = useState(false);
   return (
     <button
@@ -319,8 +319,8 @@ const PileInfo = ({ row, g }) => {
         </div>
         {playerN &&
           <div style={{ display: "flex", gap: 4 }}>
-            <IconButton icon={faEye} title="Look at all" onClick={() => browseTopN(row.groupId, "All")}/>
-            <IconButton icon={faBars} title="Menu" onClick={(e) => {
+            <DrawerIconButton icon={faEye} title="Look at all" onClick={() => browseTopN(row.groupId, "All")}/>
+            <DrawerIconButton icon={faBars} title="Menu" onClick={(e) => {
               dispatch(setMouseXY({ x: e.clientX, y: e.clientY }));
               dispatch(setDropdownMenu({ type: "group", group, title: label }));
             }}/>
@@ -466,7 +466,7 @@ export const pointOverDrawer = (panelEl, x, y) => {
 // A slim tab on the table's right edge while the drawer is closed, so it's
 // discoverable: "PILES" and how many have cards. Faint until the pointer comes
 // near the edge; resting on it opens the drawer like reaching the edge does.
-export const DrawerEdgeTab = ({ count, open, onOpen }) => {
+export const DrawerEdgeTab = ({ count, open, onOpen, hoverOpens = true }) => {
   const [near, setNear] = useState(false);
   useEffect(() => {
     const onMove = (e) => setNear(e.clientX > window.innerWidth - 140);
@@ -475,7 +475,7 @@ export const DrawerEdgeTab = ({ count, open, onOpen }) => {
   }, []);
   return (
     <div
-      onPointerEnter={onOpen}
+      onPointerEnter={hoverOpens ? onOpen : undefined}
       onClick={(e) => { e.stopPropagation(); onOpen(); }}
       title="Hidden piles"
       style={{
@@ -485,7 +485,7 @@ export const DrawerEdgeTab = ({ count, open, onOpen }) => {
         transform: `translateY(-50%) translateX(${open ? "110%" : "0"})`,
         transition: "transform 200ms ease-out, opacity 200ms ease-out",
         opacity: open ? 0 : near ? 1 : 0.55,
-        zIndex: 20,
+        zIndex: 400,
         width: 26,
         padding: "12px 0",
         borderRadius: "10px 0 0 10px",
