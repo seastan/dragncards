@@ -22,7 +22,15 @@ const BG = "rgb(24,24,30)";
 export const DRAWER_2D_LAYER = 3;   // above the table's own regions
 export const DRAWER_2D_PREFIX = "_drawer2d_";
 
-const PileRow = ({ pile, cellW, cellH, onDragEnd, onClose }) => {
+const PileRow = ({ pile, cellW, cellH, scale, onDragEnd, onClose }) => {
+  const topCardFace = useSelector(state => {
+    const game = state?.gameUi?.game;
+    const stackId = game?.groupById?.[pile.groupId]?.stackIds?.[0];
+    const cardId = game?.stackById?.[stackId]?.cardIds?.[0];
+    const card = game?.cardById?.[cardId];
+    const face = card?.sides?.[card?.currentSide];
+    return face?.width ? { width: face.width } : null;
+  }, (a, b) => a?.width === b?.width);
   const dispatch = useDispatch();
   const gameL10n = useGameL10n();
   const browseTopN = useBrowseTopN();
@@ -30,6 +38,10 @@ const PileRow = ({ pile, cellW, cellH, onDragEnd, onClose }) => {
   const group = useSelector(state => state?.gameUi?.game?.groupById?.[pile.groupId]);
   if (!group) return null;
   const label = gameL10n(group.label);
+  // The slot is as wide as the top card: a landscape card (a quest card, say)
+  // is wider than the portrait default and would cover the name and buttons.
+  const topCard = topCardFace;
+  const width = topCard ? `calc(${topCard.width * scale + 2.7}dvh)` : cellW;
   const region = {
     id: `${DRAWER_2D_PREFIX}${pile.groupId}`,
     groupId: pile.groupId,
@@ -41,10 +53,10 @@ const PileRow = ({ pile, cellW, cellH, onDragEnd, onClose }) => {
   };
   return (
     <div style={{ display: "flex", borderBottom: "1px solid rgba(255,255,255,0.06)", padding: "4px 0" }}>
-      <div style={{ position: "relative", width: cellW, height: cellH, flexShrink: 0 }}>
+      <div style={{ position: "relative", width, height: cellH, flexShrink: 0 }}>
         <TableRegion region={region} onDragEnd={onDragEnd}/>
       </div>
-      <div style={{ width: INFO_W, padding: "4px 8px 4px 6px", display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ position: "relative", zIndex: 1000, width: INFO_W, flexShrink: 0, padding: "4px 8px 4px 6px", display: "flex", flexDirection: "column", gap: 6 }}>
         <div>
           <div style={{ fontSize: 12, lineHeight: 1.2, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
             {label}
@@ -128,7 +140,7 @@ export const DesktopPilesDrawer2D = ({ open, onClose, showAll, setShowAll, onDra
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden" }}>
         {piles.length === 0
           ? <div style={{ padding: 12, fontSize: 12, opacity: 0.6, width: 220 }}>Every pile with cards is on the table.</div>
-          : piles.map(pile => <PileRow key={pile.groupId} pile={pile} cellW={cellW} cellH={cellH} onDragEnd={onDragEnd} onClose={onClose}/>)}
+          : piles.map(pile => <PileRow key={pile.groupId} pile={pile} cellW={cellW} cellH={cellH} scale={scale} onDragEnd={onDragEnd} onClose={onClose}/>)}
       </div>
     </div>
   );
