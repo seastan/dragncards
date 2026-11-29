@@ -8,7 +8,7 @@ import { useGameDefinition } from "./hooks/useGameDefinition";
 import { useFormatGroupId } from "./hooks/useFormatGroupId";
 import { useGameL10n } from "./hooks/useGameL10n";
 import { useBrowseTopN } from "./hooks/useBrowseTopN";
-import { setDropdownMenu, setMouseXY } from "../store/playerUiSlice";
+import { setDropdownMenu, setMouseXY, setActiveCardId } from "../store/playerUiSlice";
 import { LAYER_Z_FRAC } from "../engine-dnc3d/lib/config";
 
 // The regular (desktop) table's hidden piles drawer, on the right edge.
@@ -333,6 +333,7 @@ const PileInfo = ({ row, g }) => {
 // The drawer panel (and the backdrop of a fanned-out pile), drawn in the
 // table's 3D space via Dnc3DTable's tiltOverlay.
 export const DesktopPilesDrawer = ({ g, open, panelRef, showAll, setShowAll, setScroll }) => {
+  const dispatch = useDispatch();
   const ref = useRef(null);
   const setRefs = (el) => { ref.current = el; if (panelRef) panelRef.current = el; };
   const mounted = !!g;
@@ -404,7 +405,14 @@ export const DesktopPilesDrawer = ({ g, open, panelRef, showAll, setShowAll, set
           }}/>}
       <div
         ref={setRefs}
-        onClick={(e) => e.stopPropagation()}
+onClick={(e) => {
+          // Clicks don't reach the table (whose click closes menus), so close an
+          // open card / pile menu here. The drawer's own buttons and cards stop
+          // their clicks before this, so opening a menu still works.
+          e.stopPropagation();
+          dispatch(setDropdownMenu(null));
+          dispatch(setActiveCardId(null));
+        }}
         style={{
           position: "absolute", left: g.left, top: g.top, width: g.width, height: g.height,
           transform: mountTransform.current,
@@ -422,7 +430,7 @@ export const DesktopPilesDrawer = ({ g, open, panelRef, showAll, setShowAll, set
           padding: "0 8px 0 12px", boxSizing: "border-box",
           borderBottom: "1px solid rgba(255,255,255,0.08)",
         }}>
-          <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.05em", opacity: 0.8 }}>PILES</span>
+          <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.05em", opacity: 0.8 }}>HIDDEN PILES</span>
           {(hiddenCount > 0 || showAll) &&
             <button
               type="button"

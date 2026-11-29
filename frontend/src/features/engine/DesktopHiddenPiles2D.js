@@ -6,12 +6,12 @@ import { useGameDefinition } from "./hooks/useGameDefinition";
 import { useGameL10n } from "./hooks/useGameL10n";
 import { useBrowseTopN } from "./hooks/useBrowseTopN";
 import { useCardScaleFactor } from "./hooks/useCardScaleFactor";
-import { setDropdownMenu, setMouseXY } from "../store/playerUiSlice";
+import { setDropdownMenu, setMouseXY, setActiveCardId } from "../store/playerUiSlice";
 import { useDrawerPiles, DrawerIconButton } from "./DesktopHiddenPiles";
 
 // The hidden piles drawer on the 2D table (DesktopHiddenPiles.js is the 3D
 // one): the same piles, order and Show all, as a panel on the right edge that
-// the PILES tab opens and closes. Each pile is a real 2D table region, so
+// the PILES tab opens and a click on the table closes. Each pile is a real 2D table region, so
 // cards drag onto and off it; the eye opens the pile in Browse (closing the
 // drawer, which would cover Browse's controls), the bars its
 // menu. No hover or mid-drag behaviour: the 2D drag library measures its drop
@@ -79,6 +79,7 @@ const PileRow = ({ pile, cellW, cellH, scale, onDragEnd, onClose }) => {
 // onCover(fraction): how much of the table's width (from the right) the open
 // drawer covers, so the table can switch off drops into regions behind it.
 export const DesktopPilesDrawer2D = ({ open, onClose, showAll, setShowAll, onDragEnd, onCover }) => {
+  const dispatch = useDispatch();
   const ref = useRef(null);
   const gameDef = useGameDefinition();
   const scale = useCardScaleFactor();
@@ -103,11 +104,32 @@ export const DesktopPilesDrawer2D = ({ open, onClose, showAll, setShowAll, onDra
     return () => ro.disconnect();
   }, [open, onCover]);
 
+  // A click on the table closes the drawer. (Clicks in the drawer, and on the
+  // PILES tab, stop before reaching the window; menus aren't in the table.)
+  const live = useRef({});
+  live.current = { onClose };
+  useEffect(() => {
+    if (!open) return;
+    const onWindowClick = (e) => {
+      const table = ref.current?.offsetParent;
+      if (table && table.contains(e.target) && !ref.current.contains(e.target)) live.current.onClose();
+    };
+    window.addEventListener("click", onWindowClick);
+    return () => window.removeEventListener("click", onWindowClick);
+  }, [open]);
+
   const hidden = totalAll - piles.length;
   return (
     <div
       ref={ref}
-      onClick={(e) => e.stopPropagation()}
+onClick={(e) => {
+        // Clicks don't reach the table (whose click closes menus), so close an
+        // open card / pile menu here. The drawer's own buttons and cards stop
+        // their clicks before this, so opening a menu still works.
+        e.stopPropagation();
+        dispatch(setDropdownMenu(null));
+        dispatch(setActiveCardId(null));
+      }}
       style={{
         position: "absolute", right: 0, top: 0, bottom: 0,
         // No transform while open: a transformed ancestor becomes the containing
@@ -126,7 +148,7 @@ export const DesktopPilesDrawer2D = ({ open, onClose, showAll, setShowAll, onDra
         flexShrink: 0, height: 40, display: "flex", alignItems: "center", gap: 6,
         padding: "0 6px 0 12px", borderBottom: "1px solid rgba(255,255,255,0.08)",
       }}>
-        <span style={{ flex: 1, fontSize: 12, fontWeight: 700, letterSpacing: "0.05em", opacity: 0.8 }}>PILES</span>
+        <span style={{ flex: 1, fontSize: 12, fontWeight: 700, letterSpacing: "0.05em", opacity: 0.8 }}>HIDDEN PILES</span>
         {(hidden > 0 || showAll) &&
           <button
             type="button"
