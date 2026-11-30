@@ -84,7 +84,8 @@ export const useDesktopDrawerGeometry = ({ enabled, tableSize, showAll, scroll, 
   const gameDef = useGameDefinition();
   const zoom = useSelector(state => (state?.playerUi?.userSettings?.zoomPercent ?? 100) / 100);
   const piles = useDrawerPiles(showAll);
-  const totalAll = useDrawerPiles(true).length;
+  const allPiles = useDrawerPiles(true);
+  const totalAll = allPiles.length;
   const withCards = useDrawerPiles(false).length;
   if (!enabled || !tableSize?.w || !tableSize?.h) return null;
 
@@ -126,13 +127,21 @@ export const useDesktopDrawerGeometry = ({ enabled, tableSize, showAll, scroll, 
     height: Math.round(tableSize.h * 0.5 - top),
   };
 
-  const rows = piles.map((pile, i) => {
+  // Every hidden pile gets a table region, listed or not (an unlisted one, empty
+  // with Show all off, just waits parked): the 3D table rebuilds whenever its
+  // set of regions changes, so a pile gaining its first card or losing its last
+  // only moves a region rather than rebuilding the whole table.
+  const listedIndex = new Map(piles.map((p, i) => [p.groupId, i]));
+  const allRows = allPiles.map((pile) => {
+    const listed = listedIndex.has(pile.groupId);
+    const i = listed ? listedIndex.get(pile.groupId) : 0;
     const slot = i - first;
-    const visible = slot >= 0 && slot < visibleCount;
+    const visible = listed && slot >= 0 && slot < visibleCount;
     const isOpen = pile.groupId === expanded && pile.count > 0;
     const y = top + HEADER_H + i * rowH;   // unscrolled; the slide moves it
     return {
       ...pile,
+      listed,
       slot,
       visible,
       isOpen,
@@ -163,13 +172,15 @@ export const useDesktopDrawerGeometry = ({ enabled, tableSize, showAll, scroll, 
       },
     };
   });
+  // The drawer's own list, in its order.
+  const rows = allRows.filter(r => r.listed).sort((a, b) => listedIndex.get(a.groupId) - listedIndex.get(b.groupId));
 
   // Where the closed drawer waits: past the screen's edge at the table's far
   // (top) edge too, which a tilt narrows (tableSize.rightTop).
   const park = Math.max(width, (tableSize.rightTop ?? 0) - left) + 40;
 
   return {
-    rows, top, left, width, height, cellW, rowH, layerZ, spread, park,
+    rows, allRows, top, left, width, height, cellW, rowH, layerZ, spread, park,
     first, visibleCount, maxScroll, totalAll, totalShown: piles.length, withCards,
   };
 };
@@ -183,14 +194,14 @@ export const desktopDrawerParked = (g) => g.park ?? g.width + 40;
 export const desktopDrawerSlide = (g, open) => {
   if (!g) return null;
   const park = desktopDrawerParked(g);
-  return Object.fromEntries(g.rows.map(r => [r.groupId,
+  return Object.fromEntries(g.allRows.map(r => [r.groupId,
     r.isOpen ? (open ? 0 : { x: park, y: 0 })
       : { x: open && r.visible ? 0 : park, y: -g.first * g.rowH }]));
 };
 
 export const desktopDrawerRegions = (g) => {
   const regions = {};
-  (g?.rows || []).forEach(row => { regions[`_drawerPile_${row.groupId}`] = row.region; });
+  (g?.allRows || []).forEach(row => { regions[`_drawerPile_${row.groupId}`] = row.region; });
   return regions;
 };
 
