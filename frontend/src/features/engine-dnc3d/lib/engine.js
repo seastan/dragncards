@@ -2375,22 +2375,28 @@ export function createDnc3DEngine(options = {}) {
             if (myPositions.length > 0) {
               const slideDur   = scaleDuration(200);
               const slideStart = performance.now();
-              const fromPos    = droppedStackCards.map(c => ({
+              // Keyed by card id, holding the dragged card objects themselves:
+              // the engine can be rebuilt mid-slide (e.g. the drag emptied its
+              // source group), which empties `cards`, so don't look cards up
+              // again per frame.
+              const fromById = new Map(droppedStackCards.map(c => [c.id, {
+                card: c,
                 left: parseFloat(c.liftEl.style.left),
                 top:  parseFloat(c.liftEl.style.top),
-              }));
-              const startLift  = droppedStackCards.map(c => c.liftPx);
+                lift: c.liftPx,
+              }]));
 
               (function slideFrame(now) {
                 const t  = Math.min((now - slideStart) / slideDur, 1);
                 const ef = easeOut(t);
-                myPositions.forEach((myPos, idx) => {
-                  const c    = cards[myPos.cardId];
-                  const from = fromPos[idx];
+                myPositions.forEach((myPos) => {
+                  const from = fromById.get(myPos.cardId);
+                  const c    = from?.card;
+                  if (!c?.liftEl) return;
                   c.liftEl.style.left = (from.left + (myPos.left - from.left) * ef) + 'px';
                   c.liftEl.style.top  = (from.top  + (myPos.top  - from.top)  * ef) + 'px';
                   const glideZ = (myPos.stackZ ?? 0) + approachZ;
-                  c._setLiftVisuals(startLift[idx] + (glideZ - startLift[idx]) * ef);
+                  c._setLiftVisuals(from.lift + (glideZ - from.lift) * ef);
                 });
                 if (t < 1) {
                   card.layoutAnimId = requestAnimationFrame(slideFrame);
@@ -2398,8 +2404,8 @@ export function createDnc3DEngine(options = {}) {
                   card.layoutAnimId = null;
                   let done = 0;
                   signalDrop(); // play the drop sound as the descent begins
-                  droppedStackCards.forEach((c, idx) => {
-                    const myPos      = myPositions[idx];
+                  droppedStackCards.forEach((c) => {
+                    const myPos      = myPositions.find(p => p.cardId === c.id);
                     const stackZ     = myPos?.stackZ ?? 0;
                     const liftTarget = c.liftPx >= stackZ ? stackZ : 0;
                     c._animateLift(liftTarget, 200, easeIn, () => {
@@ -2534,7 +2540,7 @@ export function createDnc3DEngine(options = {}) {
                   const ef = easeOut(t);
                   fromPos.forEach(f => {
                     const tgt = targetMap.get(f.id);
-                    if (!tgt) return;
+                    if (!tgt?.card?.liftEl) return;
                     tgt.card.liftEl.style.left = (f.left + (tgt.left - f.left) * ef) + 'px';
                     tgt.card.liftEl.style.top  = (f.top  + (tgt.top  - f.top)  * ef) + 'px';
                   });
