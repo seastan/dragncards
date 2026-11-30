@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { hotkeyId, FAV_REORDERED_KEY, RADIAL_USES_KEY, useHotkeyTabs, useFavoriteHotkeys, useRunHotkey, useHotkeyLabel, useHotkeyToTouchAction, HotkeyLabel } from "./MobileHotkeys";
+import { hotkeyId, RADIAL_USES_KEY, useHotkeyTabs, useFavoriteHotkeys, useRunHotkey, useHotkeyLabel, useHotkeyToTouchAction, HotkeyLabel } from "./MobileHotkeys";
 import { useSetTouchAction } from "./hooks/useSetTouchAction";
 import { useGameDefinition } from "./hooks/useGameDefinition";
 import { Z_INDEX } from "./functions/common";
@@ -209,23 +209,10 @@ const RadialItem = ({ item, x, y, selected, scale = 1 }) => {
   );
 };
 
-// Shown with the ring until the player has reordered their favourites, or has
-// used the ring a good few times without wanting to.
-const HINT_USES = 10;
-const showReorderHint = () => {
-  try {
-    return !window.localStorage.getItem(FAV_REORDERED_KEY)
-      && (Number(window.localStorage.getItem(RADIAL_USES_KEY)) || 0) < HINT_USES;
-  } catch (e) { return false; }
-};
-
-// showHint: the "rearrange in the favourites bar" hint, which is about the
-// mobile UI's bar.
-export const RadialMenuOverlay = ({ menu, items, showHint = true }) => {
+// editNote: a line shown under (or over) the ring every time it opens, saying
+// how to edit it (players coming back after a break forget).
+export const RadialMenuOverlay = ({ menu, items, editNote = null }) => {
   const labelOf = useHotkeyLabel();
-  const [hint, setHint] = useState(false);
-  const isOpen = !!menu;
-  useEffect(() => { if (isOpen) setHint(showHint && showReorderHint()); }, [isOpen, showHint]);
   if (!menu) return null;
   const n = items.length;
   const selected = items[menu.selected];
@@ -263,28 +250,33 @@ export const RadialMenuOverlay = ({ menu, items, showHint = true }) => {
       }}>
         {n === 0 ? "No favorites yet" : selected ? <HotkeyLabel text={labelOf(selected)} iconSize={20}/> : "Cancel"}
       </div>
-      {hint && items.length > 1 &&
-        <div style={{
-          position: "fixed",
-          left: 16,
-          right: 16,
-          // Top or bottom, whichever is further from the ring.
-          ...(menu.cy > window.innerHeight / 2 ? { top: 150 } : { bottom: 150 }),
-          textAlign: "center",
-        }}>
-          <span style={{
-            display: "inline-block",
-            padding: "8px 14px",
-            borderRadius: 18,
-            background: "rgba(17,17,22,0.92)",
-            border: "1px solid rgba(255,255,255,0.15)",
-            color: "#e5e7eb",
-            fontSize: 13,
-            lineHeight: 1.3,
+      {editNote && (() => {
+        // Just past the ring's bubbles: below it, or above near the screen's bottom.
+        const reach = menu.radius + (ITEM * (menu.scale || 1)) / 2 + 14;
+        const below = menu.cy + reach + 40 < window.innerHeight;
+        return (
+          <div style={{
+            position: "fixed",
+            left: 16,
+            right: 16,
+            ...(below ? { top: menu.cy + reach } : { bottom: window.innerHeight - (menu.cy - reach) }),
+            textAlign: "center",
           }}>
-            Rearrange your favourites by holding and dragging them in the favourites bar.
-          </span>
-        </div>}
+            <span style={{
+              display: "inline-block",
+              padding: "5px 12px",
+              borderRadius: 14,
+              background: "rgba(17,17,22,0.85)",
+              border: "1px solid rgba(255,255,255,0.12)",
+              color: "#d1d5db",
+              fontSize: 12,
+              lineHeight: 1.3,
+            }}>
+              {editNote}
+            </span>
+          </div>
+        );
+      })()}
       {items.map((item, i) => {
         const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
         return (

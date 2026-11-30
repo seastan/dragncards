@@ -819,7 +819,8 @@ export const MobileTable = React.memo(() => {
         <HotkeysSheet open={hotkeysOpen} onClose={() => setHotkeysOpen(false)}/>
         <MobileStepTracker open={stepsOpen}/>
         <TokenSliderOverlay slide={tokenSlider.slide} tokenDef={tokenSlider.tokenDef}/>
-        <RadialMenuOverlay menu={radial.menu} items={radial.items}/>
+        <RadialMenuOverlay menu={radial.menu} items={radial.items}
+          editNote={<>Add favourites with the ☆ in the <b>Hotkeys</b> menu; hold and drag them in the favourites bar to reorder.</>}/>
         <GestureGuideHost onOpen={closeMenu}/>
         <MobileFullMenu open={menuOpen} onClose={closeMenu}/>
       </div>

@@ -222,12 +222,13 @@ the plugin has `cardFling`.
 - A dismissable banner at the bottom of the table offers it to a player who
   hasn't used the mobile UI for 30 days, or when `GUIDE_VERSION` has gone up
   since they last saw it: bump `GUIDE_VERSION` when gestures change.
-- Hints that retire once you've shown you know the gesture:
-  - turning the favourites bar on shows an alert that the table press reaches
-    the same favourites, until the radial menu has been used once;
-  - the radial menu shows "rearrange your favourites by holding and dragging
-    them in the favourites bar" until you have reordered favourites, or used
-    the ring 10 times.
+- A hint that retires once you've shown you know the gesture: turning the
+  favourites bar on shows an alert that the table press reaches the same
+  favourites, until the radial menu has been used once.
+- The favourites ring always says how to edit it (`editNote`; players coming
+  back after a break forget): on the phone, star hotkeys in the Hotkeys menu
+  and hold-and-drag in the favourites bar; on the desktop, View → Favorite
+  hotkeys → Edit.
 
 ## Fling (`gameDef.cardFling`)
 
