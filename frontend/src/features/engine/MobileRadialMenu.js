@@ -16,6 +16,7 @@ import { Z_INDEX } from "./functions/common";
 const SLOP_PX = 8;           // moving further than this makes it a menu gesture, not a tap
 const DEAD_ZONE = 45;        // within this of where the press started, nothing is picked
 const ITEM = 58;             // item bubble size
+const DESKTOP_SCALE = 1.5;   // the desktop ring: bigger bubbles (and ring) for a mouse at arm's length
 
 // Presses that belong to something else: cards, the drawer, buttons.
 const IGNORE = ".dnc3d-card-lift, .dnc3d-tilt-overlay, .dnc3d-scroll-arrow, button, [role=menuitem]";
@@ -55,12 +56,14 @@ export const useRadialMenu = ({ tableRef, enabled, openOnDrag = false }) => {
     let g = null;   // { id, x0, y0, timer, menu }
 
     const layout = (x, y, n) => {
-      const radius = n > 8 ? 118 : 96;
-      const margin = radius + ITEM / 2 + 6;
+      const scale = live.current.openOnDrag ? DESKTOP_SCALE : 1;
+      const radius = (n > 8 ? 118 : 96) * scale;
+      const margin = radius + (ITEM * scale) / 2 + 6;
       return {
         cx: Math.min(Math.max(x, margin), window.innerWidth - margin),
         cy: Math.min(Math.max(y, margin), window.innerHeight - margin),
         radius,
+        scale,
       };
     };
     // The item the finger is heading for: the one whose direction from where
@@ -169,11 +172,11 @@ export const useRadialMenu = ({ tableRef, enabled, openOnDrag = false }) => {
   return { menu, items, openRef };
 };
 
-const RadialItem = ({ item, x, y, selected }) => {
+const RadialItem = ({ item, x, y, selected, scale = 1 }) => {
   const gameDef = useGameDefinition();
   const labelOf = useHotkeyLabel();
   const tokenImage = item.kind === "token" ? gameDef?.tokens?.[item.tokenType]?.imageUrl : null;
-  const size = selected ? ITEM + 12 : ITEM;
+  const size = (selected ? ITEM + 12 : ITEM) * scale;
   return (
     <div style={{
       position: "fixed",
@@ -183,12 +186,12 @@ const RadialItem = ({ item, x, y, selected }) => {
       height: size,
       borderRadius: size / 2,
       boxSizing: "border-box",
-      padding: 5,
+      padding: 5 * scale,
       background: selected ? "#4b5563" : "rgba(31,41,55,0.95)",
       border: `2px solid ${selected ? "#e5e7eb" : "#4b5563"}`,
       boxShadow: "0 4px 12px rgba(0,0,0,0.6)",
       color: "#e5e7eb",
-      fontSize: 9.5,
+      fontSize: 9.5 * scale,
       lineHeight: 1.1,
       display: "flex",
       alignItems: "center",
@@ -200,7 +203,7 @@ const RadialItem = ({ item, x, y, selected }) => {
       {tokenImage
         ? <img alt="" src={tokenImage} style={{ width: "78%", height: "78%", objectFit: "contain" }}/>
         : <span style={{ overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical" }}>
-            <HotkeyLabel text={labelOf(item)} iconSize={16}/>
+            <HotkeyLabel text={labelOf(item)} iconSize={16 * scale}/>
           </span>}
     </div>
   );
@@ -290,7 +293,8 @@ export const RadialMenuOverlay = ({ menu, items, showHint = true }) => {
             item={item}
             x={menu.cx + menu.radius * Math.cos(a)}
             y={menu.cy + menu.radius * Math.sin(a)}
-            selected={i === menu.selected}/>
+            selected={i === menu.selected}
+            scale={menu.scale || 1}/>
         );
       })}
     </div>
