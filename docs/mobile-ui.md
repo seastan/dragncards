@@ -122,7 +122,9 @@ hotkeys.
   open (holding Tab still shows every hotkey). Click a game / engine hotkey to
   run it; click a token / card hotkey to switch it on, and it applies to every
   card clicked until the table is clicked (a blue pill says what's on). *Edit*
-  lists every hotkey with a star.
+  shows "Your favourites" in order (drag a row to reorder; it lifts and the
+  others slide aside, with pointer events rather than HTML drag-and-drop; × to
+  remove), above every hotkey with a star.
 - Dragging on empty table opens the favourites ring (the mobile radial menu);
   a plain click is still a click.
 - A switched-on token / card action now applies to clicked cards in any mode,

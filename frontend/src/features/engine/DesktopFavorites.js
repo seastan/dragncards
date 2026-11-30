@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import Draggable from "react-draggable";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faTimes, faGripVertical } from "@fortawesome/free-solid-svg-icons";
@@ -16,8 +16,8 @@ import { Z_INDEX } from "./functions/common";
 //   - FavoritesPanel: a draggable window (View > Favorite hotkeys). Click a
 //     game or engine hotkey to run it; click a token or card hotkey to switch
 //     it on — it then applies to every card clicked until the table is clicked.
-//     Drag a favourite by its grip to reorder. Edit lists every hotkey with a
-//     star.
+//     Edit shows the favourites in order (drag a row to reorder, × to remove)
+//     above every hotkey with a star.
 //   - ArmedHotkeyPill: says what's switched on, wherever it was switched on
 //     from (the panel or the radial menu opened by dragging on the table).
 
@@ -44,6 +44,95 @@ export const useFavoriteAction = () => {
   return { act, isOn };
 };
 
+// Edit mode's "Your favourites": the favourites in order. Press anywhere on a
+// row (but its ×) and drag: the row lifts and follows the pointer, the others
+// slide aside, and the new order is saved on release. Pointer events rather
+// than the browser's drag-and-drop, which drags a faint copy and leaves the
+// row behind.
+const DRAG_START_PX = 4;
+const FavoriteOrderList = ({ items, onReorder, onRemove, labelOf }) => {
+  const [drag, setDrag] = useState(null);   // { from, to, dy, rowH }
+  const dragRef = useRef(null);
+
+  const onPointerDown = (e, index) => {
+    if (e.button !== 0) return;
+    const row = e.currentTarget;
+    dragRef.current = { from: index, to: index, startY: e.clientY, rowH: row.offsetHeight, started: false, pointerId: e.pointerId, row };
+  };
+  const onPointerMove = (e) => {
+    const d = dragRef.current;
+    if (!d || e.pointerId !== d.pointerId) return;
+    const dy = e.clientY - d.startY;
+    if (!d.started) {
+      if (Math.abs(dy) < DRAG_START_PX) return;
+      d.started = true;
+      try { d.row.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
+    }
+    const to = Math.max(0, Math.min(items.length - 1, d.from + Math.round(dy / d.rowH)));
+    d.to = to;
+    setDrag({ from: d.from, to, dy, rowH: d.rowH });
+  };
+  const onPointerUp = (e) => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    setDrag(null);
+    if (!d || !d.started || e.type === "pointercancel" || d.to === d.from) return;
+    const ids = items.map(hotkeyId);
+    const [moved] = ids.splice(d.from, 1);
+    ids.splice(d.to, 0, moved);
+    onReorder(ids);
+  };
+
+  // Where each row sits while one is dragged.
+  const shiftOf = (i) => {
+    if (!drag) return 0;
+    if (i === drag.from) return drag.dy;
+    if (drag.from < drag.to && i > drag.from && i <= drag.to) return -drag.rowH;
+    if (drag.from > drag.to && i >= drag.to && i < drag.from) return drag.rowH;
+    return 0;
+  };
+
+  if (items.length === 0)
+    return <div className="px-3 py-2 text-xs text-gray-400">None yet: star hotkeys below.</div>;
+  return (
+    <div className="relative px-1">
+      {items.map((item, i) => {
+        const dragging = drag && i === drag.from;
+        return (
+          <div
+            key={hotkeyId(item)}
+            data-fav-row={hotkeyId(item)}
+            onPointerDown={(e) => onPointerDown(e, i)}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            className={"relative flex select-none items-center gap-2 rounded-md px-1 py-1.5 text-sm " +
+              (dragging ? "cursor-grabbing bg-gray-600 shadow-lg" : "cursor-grab text-gray-200 hover:bg-gray-700")}
+            style={{
+              transform: `translateY(${shiftOf(i)}px)`,
+              transition: dragging ? "none" : "transform 150ms ease-out",
+              zIndex: dragging ? 2 : 1,
+              touchAction: "none",
+            }}>
+            <FontAwesomeIcon icon={faGripVertical} className="w-4 flex-shrink-0 text-gray-500"/>
+            <span className="min-w-0 flex-1"><HotkeyLabel text={labelOf(item)} iconSize={18}/></span>
+            <KeyHint keys={item.key}/>
+            <button
+              type="button"
+              aria-label="Remove from favourites"
+              title="Remove from favourites"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => onRemove(item)}
+              className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded text-gray-500 hover:bg-gray-600 hover:text-white">
+              <FontAwesomeIcon icon={faTimes}/>
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
 export const FavoritesPanel = ({ onClose }) => {
   const tabs = useHotkeyTabs();
   const favorites = useFavoriteHotkeys();
@@ -52,27 +141,13 @@ export const FavoritesPanel = ({ onClose }) => {
   const { act, isOn } = useFavoriteAction();
   const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState("token");
-  // Reordering by the grip: the order shown while dragging, saved on drop.
-  const [dragOrder, setDragOrder] = useState(null);   // { ids, from }
 
   const byId = Object.fromEntries([...tabs.token, ...tabs.card, ...tabs.game, ...tabs.dragn].map(item => [hotkeyId(item), item]));
-  const shownIds = favorites.favs.filter(id => byId[id]);
-  const orderIds = dragOrder ? dragOrder.ids : shownIds;
-  const items = orderIds.map(id => byId[id]).filter(Boolean);
-
-  const dragOver = (index) => {
-    if (!dragOrder || dragOrder.from === index) return;
-    const ids = [...dragOrder.ids];
-    const [moved] = ids.splice(dragOrder.from, 1);
-    ids.splice(index, 0, moved);
-    setDragOrder({ ids, from: index });
-  };
-  const dragEnd = () => {
-    if (!dragOrder) return;
+  const items = favorites.favs.map(id => byId[id]).filter(Boolean);
+  const reorder = (ids) => {
     // Favourites this game doesn't list (e.g. from another plugin version) keep their place at the end.
     const hidden = favorites.favs.filter(id => !byId[id]);
-    favorites.reorder([...dragOrder.ids, ...hidden]);
-    setDragOrder(null);
+    favorites.reorder([...ids, ...hidden]);
   };
 
   return (
@@ -99,8 +174,15 @@ export const FavoritesPanel = ({ onClose }) => {
         </div>
 
         {editing ? (
-          <>
-            <div className="flex border-b border-gray-700">
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="flex-shrink-0 overflow-y-auto border-b border-gray-700 pb-1" style={{ maxHeight: "40dvh" }}>
+              <div className="px-3 pt-2 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">
+                Your favourites <span className="font-normal normal-case tracking-normal">· drag to reorder</span>
+              </div>
+              <FavoriteOrderList items={items} onReorder={reorder} onRemove={(item) => favorites.toggle(hotkeyId(item))} labelOf={labelOf}/>
+            </div>
+            <div className="px-3 pt-2 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Add more</div>
+            <div className="flex flex-shrink-0 border-b border-gray-700">
               {TABS.map(([id, label]) => (
                 <button
                   key={id}
@@ -111,42 +193,24 @@ export const FavoritesPanel = ({ onClose }) => {
                 </button>
               ))}
             </div>
-            <div className="flex-1 overflow-y-auto px-1 py-1 text-sm">
-              <div className="px-2 py-1 text-xs text-gray-400">Star the hotkeys you want in your favourites.</div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-1 py-1 text-sm">
               <MobileHotkeyList items={tabs[tab] || []} onRun={act} favorites={favorites}/>
             </div>
-          </>
+          </div>
         ) : (
           <div className="flex-1 overflow-y-auto p-1">
             {items.length === 0 &&
               <div className="px-3 py-4 text-sm text-gray-400">No favourites yet. Click <b>Edit</b> to star some hotkeys.</div>}
-            {items.map((item, i) => (
-              <div
+            {items.map((item) => (
+              <button
                 key={hotkeyId(item)}
-                onDragOver={(e) => { e.preventDefault(); dragOver(i); }}
-                onDrop={(e) => e.preventDefault()}
-                className={"flex items-center rounded-md " + (dragOrder?.from === i ? "opacity-50" : "")}>
-                <span
-                  draggable
-                  title="Drag to reorder"
-                  onDragStart={(e) => {
-                    e.dataTransfer.effectAllowed = "move";
-                    e.dataTransfer.setData("text/plain", hotkeyId(item));
-                    setDragOrder({ ids: shownIds, from: i });
-                  }}
-                  onDragEnd={dragEnd}
-                  className="flex h-9 w-6 flex-shrink-0 cursor-grab items-center justify-center text-gray-500 hover:text-gray-300">
-                  <FontAwesomeIcon icon={faGripVertical}/>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => act(item)}
-                  className={"flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left text-sm " +
-                    (isOn(item) ? "bg-blue-700 text-white" : "text-gray-200 hover:bg-gray-700")}>
-                  <span className="min-w-0 flex-1"><HotkeyLabel text={labelOf(item)} iconSize={20}/></span>
-                  <KeyHint keys={item.key}/>
-                </button>
-              </div>
+                type="button"
+                onClick={() => act(item)}
+                className={"flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-left text-sm " +
+                  (isOn(item) ? "bg-blue-700 text-white" : "text-gray-200 hover:bg-gray-700")}>
+                <span className="min-w-0 flex-1"><HotkeyLabel text={labelOf(item)} iconSize={20}/></span>
+                <KeyHint keys={item.key}/>
+              </button>
             ))}
           </div>
         )}
@@ -156,7 +220,8 @@ export const FavoritesPanel = ({ onClose }) => {
             ? (touchAction.actionType === "token"
                 ? "Click a card's top half to add a token, its bottom half to remove one. Click the table to stop."
                 : "Click cards to apply it. Click the table to stop.")
-            : "Tip: drag on the table to pick a favourite from a ring."}
+            : editing ? "Star hotkeys to add them; drag a favourite to change the order."
+              : "Tip: drag on the table to pick a favourite from a ring."}
         </div>
       </div>
     </Draggable>
