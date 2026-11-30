@@ -43,7 +43,7 @@ const BG = "rgb(24,24,30)";
 export const desktopDrawerSlideMs = SLIDE_MS;
 
 // [{ groupId, count }]: shared groups, then the on-screen player's, then the
-// other players'; within each, the plugin's gameDef.hiddenPilesOrder (groupIds,
+// other players' (by seat); within each, the plugin's gameDef.hiddenPilesOrder (groupIds,
 // playerN for any player) first, then the rest by name. (The game definition's
 // own group order can't be used: it is stored as a JSON object, whose keys the
 // database reorders.)
@@ -65,13 +65,15 @@ export const useDrawerPiles = (showAll) => {
   };
   const name = (id) => String(gameL10n(groupById?.[id]?.label) || id);
   const rank = (id) => (id.startsWith("shared") ? 0 : id.startsWith(observingPlayerN || "player1") ? 1 : 2);
+  // Other players' piles: by seat, so each player's stay together.
+  const seat = (id) => Number(id.match(/^player(\d+)/)?.[1] ?? 0);
   return Object.keys(groupById)
     .filter(id => !onTable.has(id))
     .map(id => ({ groupId: id, count: groupById[id]?.stackIds?.length || 0 }))
     .filter(p => showAll || p.count > 0)
     .sort((a, b) => rank(a.groupId) - rank(b.groupId) ||
+      seat(a.groupId) - seat(b.groupId) ||
       pos(a.groupId) - pos(b.groupId) ||
-      a.groupId.slice(0, 7).localeCompare(b.groupId.slice(0, 7)) ||
       name(a.groupId).localeCompare(name(b.groupId), undefined, { numeric: true }));
 };
 
