@@ -164,14 +164,18 @@ export const useDesktopDrawerGeometry = ({ enabled, tableSize, showAll, scroll, 
     };
   });
 
+  // Where the closed drawer waits: past the screen's edge at the table's far
+  // (top) edge too, which a tilt narrows (tableSize.rightTop).
+  const park = Math.max(width, (tableSize.rightTop ?? 0) - left) + 40;
+
   return {
-    rows, top, left, width, height, cellW, rowH, layerZ, spread,
+    rows, top, left, width, height, cellW, rowH, layerZ, spread, park,
     first, visibleCount, maxScroll, totalAll, totalShown: piles.length, withCards,
   };
 };
 
 // How far the closed drawer is slid off the right edge.
-export const desktopDrawerParked = (g) => g.width + 40;
+export const desktopDrawerParked = (g) => g.park ?? g.width + 40;
 
 // Region slides: piles scrolled into view move up by the scroll; the rest
 // (and all of them while the drawer is closed) wait off to the right. A

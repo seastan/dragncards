@@ -101,14 +101,30 @@ export const Table = React.memo(({onDragEnd}) => {
       const planeRight = box.left + tilt.offsetLeft + w;   // unscaled
       const k = (proj.right - cx) / Math.max(1, planeRight - cx);
       const right = Math.round(cx + (box.right - 8 - cx) / Math.max(1, k) - (box.left + tilt.offsetLeft));
+      // The same for the far (top) edge, which perspective shrinks: a surface x
+      // that is off screen at the bottom can still be on screen up there, so
+      // the closed drawer must be parked past this one. Measured with a marker
+      // at the surface's top-right corner (re-added if a table rebuild cleared it).
+      let probe = tilt.querySelector(":scope > .dnc3d-drawer-probe");
+      if (!probe) {
+        probe = document.createElement("div");
+        probe.className = "dnc3d-drawer-probe";
+        probe.style.cssText = "position:absolute;width:0;height:0;top:0;visibility:hidden;pointer-events:none";
+        tilt.appendChild(probe);
+      }
+      probe.style.left = w + "px";
+      const kTop = (probe.getBoundingClientRect().left - cx) / Math.max(1, planeRight - cx);
+      const rightTop = kTop > 0.05
+        ? Math.round(cx + (box.right - cx) / kTop - (box.left + tilt.offsetLeft))
+        : w * 4;
       const tiltDeg = store.getState()?.playerUi?.userSettings?.tableAngle ?? 25;
       // The game log's box, when it reaches the right edge: the drawer ends
       // above it (roughly mapped onto the surface, which spans the box's height).
       const chat = el.querySelector(".dnc3d-hud-chat")?.getBoundingClientRect();
       const bottom = chat && chat.height > 0 && chat.right > box.right - 40
         ? Math.round((chat.top - box.top) / box.height * h - 12) : h;
-      setTableSize(s => (s && s.w === w && s.h === h && s.right === right && s.tiltDeg === tiltDeg && s.bottom === bottom)
-        ? s : { w, h, right, tiltDeg, bottom });
+      setTableSize(s => (s && s.w === w && s.h === h && s.right === right && s.rightTop === rightTop && s.tiltDeg === tiltDeg && s.bottom === bottom)
+        ? s : { w, h, right, rightTop, tiltDeg, bottom });
     };
     measure();
     const ro = new ResizeObserver(measure);
