@@ -254,11 +254,14 @@ export const RadialMenuOverlay = ({ menu, items, editNote = null }) => {
         // Just past the ring's bubbles: below it, or above near the screen's bottom.
         const reach = menu.radius + (ITEM * (menu.scale || 1)) / 2 + 14;
         const below = menu.cy + reach + 40 < window.innerHeight;
+        // Centred on the ring, kept on screen near an edge.
+        const w = Math.min(360, window.innerWidth - 32);
+        const left = Math.min(Math.max(menu.cx - w / 2, 16), window.innerWidth - 16 - w);
         return (
           <div style={{
             position: "fixed",
-            left: 16,
-            right: 16,
+            left,
+            width: w,
             ...(below ? { top: menu.cy + reach } : { bottom: window.innerHeight - (menu.cy - reach) }),
             textAlign: "center",
           }}>
