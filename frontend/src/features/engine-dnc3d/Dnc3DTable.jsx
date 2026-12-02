@@ -323,7 +323,7 @@ export default function Dnc3DTable({
         playerN:            observingPlayerRef.current,
         cardSize:           cardSizeRef.current,
         zoomFactor:         zoomFactorRef.current,
-        ...(isMobileLayoutRef.current ? { cardUnitPx: mobileCardUnitPx(tiltEl.parentElement), browseAtTop: true } : {}),
+        ...(isMobileLayoutRef.current ? { cardUnitPx: mobileCardUnitPx(tiltEl.parentElement), browseMidTable: true } : {}),
         regionSlideX: regionSlideXRef.current || {},
         dropBlocked: (x, y) => !!dropBlockedRef.current?.(x, y),
         cardSwipe: cardSwipeRef.current,
@@ -382,7 +382,10 @@ export default function Dnc3DTable({
           console.log('dnc3d card click', card);
           // Mobile UI: a tap on a pile (deck, discard, a hidden pile) opens the
           // pile's menu, which offers "Select top card" for the card itself.
-          if (isMobileLayoutRef.current && card && !touchActionRef.current) {
+          // Not while the pile is open in Browse: its cards are laid out there
+          // one by one, and a tap on one is for that card.
+          const browsedGroupId = gameRef.current?.playerData?.[store.getState().playerUi?.playerN]?.browseGroup?.id;
+          if (isMobileLayoutRef.current && card && !touchActionRef.current && card.groupId !== browsedGroupId) {
             const lr = layoutRef.current || {};
             const isPile = Object.values(lr).some(r => r?.type === 'pile' && r.visible !== false &&
               formatGroupId(r.groupId, observingPlayerRef.current, numPlayersRef.current) === card.groupId);

@@ -34,7 +34,7 @@ first tap goes full screen.
 - **Card tap** opens a full-screen sheet: the card on the top half, its menu
   options (scrollable) on the next third, and a *View table* button. Group menus
   use the same sheet with the group's name on top. No hover preview.
-- **Browse** shows its fan at the top of the table, cards half a card apart; a
+- **Browse** shows its fan mid-table, just above its controls, cards half a card apart; a
   sideways swipe scrolls it, dragging a card down out of it moves the card. The
   same swipe-to-scroll works on any row or fan that overflows.
 - One player's board on screen at a time (`observingPlayerN`). Swiping the top
@@ -207,6 +207,7 @@ options (Plugin Options, Clear table, ...) get a sensible one.
     bubble the finger heads for.
 - **Piles:** tapping a card in a pile (deck, discard, drawer pile) opens the
   pile's menu; its first option, *Select top card*, opens that card's view.
+  Not while the pile is open in Browse: a tap there is on that card.
 
 ## Gesture Guide
 

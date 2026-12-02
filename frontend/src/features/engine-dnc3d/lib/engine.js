@@ -117,7 +117,7 @@ export function createDnc3DEngine(options = {}) {
   // bars), the same space its rows are fractions of — so cards fit their rows
   // identically on any device, whatever its width.
   const _cardUnitPx         = options.cardUnitPx         || (() => window.innerHeight / 100);
-  const _browseAtTop        = !!options.browseAtTop;
+  const _browseMidTable     = !!options.browseMidTable;
   // options.dropBlocked(clientX, clientY) → true over screen areas a host draws
   // over the table (the desktop piles drawer): a drop there lands nowhere,
   // except on the host's own regions (liveGeometry) — not on whatever region
@@ -335,8 +335,9 @@ export function createDnc3DEngine(options = {}) {
     const cardH    = cardHeightPx();
     const heightPct = Math.min(88, (cardH / tiltH) * 100 * 1.15 + 3);
     // Mobile: the browse controls (Dnc3DHudBrowse) take most of a portrait
-    // table's lower half, so the fan goes to the top instead of just above them.
-    const topPct    = _browseAtTop ? 2 : 100 - heightPct - 25;
+    // table's lower half, so the fan sits around the middle of the table, its
+    // bottom edge just above them.
+    const topPct    = _browseMidTable ? Math.max(2, 50 - heightPct / 2) : 100 - heightPct - 25;
 
     // The scroll outer sits at translateZ(layerZPx(cardHeightPx()) * layerIndex) above the
     // tilt plane, plus the tilt plane itself is at z = y * sinA at the center Y of
@@ -360,7 +361,7 @@ export function createDnc3DEngine(options = {}) {
     const left        = (100 - width) / 2;
 
     return { left, top: topPct, width, height: heightPct, type: 'fan', direction: 'horizontal', layerIndex,
-             ...(_browseAtTop ? { minSpacingFrac: 0.5 } : {}) };
+             ...(_browseMidTable ? { minSpacingFrac: 0.5 } : {}) };
   }
 
   // ── Per-card dimension helpers ─────────────────────────────────────────────
