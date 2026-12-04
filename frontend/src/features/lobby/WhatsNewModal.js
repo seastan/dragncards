@@ -19,6 +19,12 @@ const releases = [
     sections: [
       {
         heading: "⭐ Favorite Hotkeys Wheel",
+        media: {
+          src: "/videos/whats-new-favorites-wheel.webm",
+          type: "video/webm",
+          mp4: "/videos/whats-new-favorites-wheel.mp4",
+          ariaLabel: "Dragging on the table to open the favorite hotkeys wheel and pick a hotkey",
+        },
         items: [
           "Pick the hotkeys you use most as favorites: open View > Favorite hotkeys, click Edit, and star them. Drag a row in the list to change their order.",
           "Click and drag on an empty part of the table and your favorites pop up in a wheel around the pointer. Drag toward one and let go to use it, or come back to the middle to cancel.",
@@ -28,6 +34,13 @@ const releases = [
       },
       {
         heading: "📱 Mobile Layout",
+        media: {
+          src: "/videos/whats-new-mobile-layout.webm",
+          type: "video/webm",
+          mp4: "/videos/whats-new-mobile-layout.mp4",
+          ariaLabel: "The mobile layout on a phone: tapping a card to see it, then using the favorites wheel to add damage to an enemy",
+          portrait: true,
+        },
         items: [
           "Games that support it (currently Lord of the Rings LCG) now have a layout built for phones: tall, one-handed, and arranged to fit a portrait screen.",
           "On a phone or tablet you will be offered it when you join a game, or turn it on any time in View > Preferences > This device. It only changes that device, so your desktop stays as it is, and other players in the room see no difference.",
@@ -130,6 +143,33 @@ const mediaStyle = {
   backgroundColor: "#111827",
 };
 
+// A looping, silent clip, for a whole release (release.media) or one section
+// (section.media). mp4: an H.264 copy, for browsers that can't play WebM
+// (older iPhones). portrait: a phone-shaped clip, kept to a readable height and
+// centred rather than stretched to the modal's width.
+const portraitMediaStyle = {
+  ...mediaStyle,
+  width: "auto",
+  maxWidth: "100%",
+  maxHeight: "min(440px, 60vh)",
+  marginLeft: "auto",
+  marginRight: "auto",
+};
+
+const WhatsNewMedia = ({ media }) => (
+  <video
+    autoPlay
+    loop
+    muted
+    playsInline
+    aria-label={media.ariaLabel}
+    style={media.portrait ? portraitMediaStyle : mediaStyle}
+  >
+    <source src={media.src} type={media.type} />
+    {media.mp4 && <source src={media.mp4} type="video/mp4" />}
+  </video>
+);
+
 const releaseStyle = {
   paddingBottom: "18px",
   marginBottom: "18px",
@@ -197,18 +237,7 @@ export const WhatsNewModal = ({ isOpen, closeModal, user }) => {
               <span style={{ fontSize: "0.75rem", color: "#9ca3af" }}>{release.date}</span>
             </div>
 
-            {release.media && (
-              <video
-                autoPlay
-                loop
-                muted
-                playsInline
-                aria-label={release.media.ariaLabel}
-                style={mediaStyle}
-              >
-                <source src={release.media.src} type={release.media.type} />
-              </video>
-            )}
+            {release.media && <WhatsNewMedia media={release.media}/>}
 
             {release.sections.map((section, si) => (
               <div key={si} style={sectionStyle}>
@@ -223,6 +252,7 @@ export const WhatsNewModal = ({ isOpen, closeModal, user }) => {
                     </span>
                   )}
                 </div>
+                {section.media && <WhatsNewMedia media={section.media}/>}
                 <ul style={listStyle}>
                   {section.items.map((item, ii) => (
                     <li key={ii} style={listItemStyle}>{item}</li>
