@@ -1346,7 +1346,10 @@ export function createDnc3DEngine(options = {}) {
       if (onCardHover && !isTouchEvent(e)) onCardHover(i, e.clientX);
     };
     const endCardHover = (e) => {
-      if (e && topCardElAt(e.clientX, e.clientY) === cardEl) return;
+      // A finger's pointerout comes on release, still over the card; it hovers
+      // nothing once lifted, and no later event would clear the glow (which the
+      // tap's menu sheet then leaves behind on the table).
+      if (e && !isTouchEvent(e) && topCardElAt(e.clientX, e.clientY) === cardEl) return;
       if (!cardEl.classList.contains('dnc3d-card-hovered')) return;
       cardEl.classList.remove('dnc3d-card-hovered');
       syncAbilityBtn(card);
