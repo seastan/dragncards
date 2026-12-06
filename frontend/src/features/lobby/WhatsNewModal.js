@@ -15,7 +15,7 @@ const releases = [
     version: 3.1,
     whatsNewVersion: 3,
     date: "Dec 4, 2026",
-    title: "Favorite Hotkeys & Mobile Layout",
+    title: "Favorite Hotkeys, Hidden Piles & Mobile Layout",
     sections: [
       {
         heading: "⭐ Favorite Hotkeys Wheel",
@@ -30,6 +30,22 @@ const releases = [
           "Click and drag on an empty part of the table and your favorites pop up in a wheel around the pointer. Drag toward one and let go to use it, or come back to the middle to cancel.",
           "Token and card hotkeys stay switched on after you pick them, so you can click card after card to apply them. Click the table to stop.",
           "Favorites are saved to your account for each game, so they follow you to any device. Games come with a starting set until you make your own.",
+        ],
+      },
+      {
+        heading: "🗂️ Hidden Piles Drawer",
+        media: {
+          src: "/videos/whats-new-hidden-piles.webm",
+          type: "video/webm",
+          mp4: "/videos/whats-new-hidden-piles.mp4",
+          ariaLabel: "The hidden piles drawer sliding out from the right edge, a pile spreading out its cards, and a card dragged out of it and back in",
+        },
+        items: [
+          "Piles that don't have a spot on the table (such as the quest deck, set aside, victory display and sideboard) now live in a Hidden Piles drawer on the right edge of the table.",
+          "In 3D mode, move the pointer to the right edge, or drag a card there, and the drawer slides out. In 2D mode, click the PILES tab, and click the table to close it.",
+          "Drag cards onto and off the piles in the drawer just as you would on the table. Each pile shows its name and card count, with buttons to browse it or open its menu.",
+          "In 3D mode, rest the pointer on a pile for a second to spread all of its cards out over the table, then drag any of them where you need it.",
+          "The drawer lists piles that have cards; click Show all to see every pile.",
         ],
       },
       {
