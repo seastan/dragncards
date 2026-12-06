@@ -34,6 +34,15 @@ first tap goes full screen.
 - **Card tap** opens a full-screen sheet: the card on the top half, its menu
   options (scrollable) on the next third, and a *View table* button. Group menus
   use the same sheet with the group's name on top. No hover preview.
+- **Quickview** (`MobileQuickview.js`, the engine's `onCardQuickview`): a finger
+  held still on a card for 0.4s shows a large picture of it (the face the
+  player can see) on the half of the screen away from the finger. Still
+  holding, the finger can slide around: the picture follows the card under it,
+  and goes away over empty table and when the finger lifts (which opens no
+  menu). Moving past the drag threshold before the 0.4s is up still drags,
+  swipes or scrolls as before; once a quickview is up, the card can't be
+  dragged until the finger is lifted. Android's long-press context menu is
+  suppressed over cards.
 - **Browse** shows its fan mid-table, just above its controls, cards half a card apart; a
   sideways swipe scrolls it, dragging a card down out of it moves the card. The
   same swipe-to-scroll works on any row or fan that overflows.

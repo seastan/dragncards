@@ -24,6 +24,7 @@ import { GestureGuideHost } from "./MobileGestureGuide";
 import { RADIAL_USES_KEY } from "./MobileHotkeys";
 import { MobileStepTracker } from "./MobileStepTracker";
 import { useTokenSlider, TokenSliderOverlay } from "./MobileTokenSlider";
+import { useQuickview, MobileQuickview } from "./MobileQuickview";
 import { useHiddenPilesGeometry, hiddenPileRegions, HiddenPilesDrawer, SLIDE_MS, drawerParkedOffset } from "./MobileHiddenPiles";
 
 // Phone-first table (mobile UI). Portrait, flat (0° tilt) 3D renderer, driven by
@@ -634,6 +635,8 @@ export const MobileTable = React.memo(() => {
   // rules as touch mode's token taps (useHandleTouchAction): a non-modifier
   // token can't be taken below zero.
   const tokenSlider = useTokenSlider(touchAction);
+  // Hold a finger on a card: a large picture of it (MobileQuickview).
+  const quickview = useQuickview();
   const onCardSwipe = (cardId, direction) => {
     if (touchAction?.actionType !== "token") return;
     const tokenType = touchAction.tokenType;
@@ -783,6 +786,7 @@ export const MobileTable = React.memo(() => {
           cardSwipe={touchAction?.actionType === "token"}
           onCardSwipe={onCardSwipe}
           onCardSlide={tokenSlider.onCardSlide}
+          onCardQuickview={quickview.onCardQuickview}
           regionSlideX={tableSlideX}
           regionSlideMs={boardSwipe.slideMs ?? SLIDE_MS}
           tiltOverlay={pilesGeometry &&
@@ -819,6 +823,7 @@ export const MobileTable = React.memo(() => {
         <HotkeysSheet open={hotkeysOpen} onClose={() => setHotkeysOpen(false)}/>
         <MobileStepTracker open={stepsOpen}/>
         <TokenSliderOverlay slide={tokenSlider.slide} tokenDef={tokenSlider.tokenDef}/>
+        <MobileQuickview view={quickview.view}/>
         <RadialMenuOverlay menu={radial.menu} items={radial.items}
           editNote={<>Add favourites with the ☆ in the <b>Hotkeys</b> menu; hold and drag them in the favourites bar to reorder.</>}/>
         <GestureGuideHost onOpen={closeMenu}/>

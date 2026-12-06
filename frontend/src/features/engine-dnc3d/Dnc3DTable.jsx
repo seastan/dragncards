@@ -110,6 +110,11 @@ export default function Dnc3DTable({
   onCardSwipe = null,
   // ...and a sideways drag calls onCardSlide(dcCardId, phase, dx, rect).
   onCardSlide = null,
+  // Touch quickview: a finger held still on a card calls
+  // onCardQuickview(dcCardIdOrNull, clientX, clientY) as it moves, then null on
+  // release (see the engine's onCardQuickview). Only hosts that pass it get the
+  // hold gesture; elsewhere a held finger behaves as before.
+  onCardQuickview = null,
 }) {
   const dispatch         = useDispatch();
   const browseTopN       = useBrowseTopN();
@@ -205,6 +210,8 @@ export default function Dnc3DTable({
   onCardSwipeRef.current      = onCardSwipe;
   const onCardSlideRef        = useRef(onCardSlide);
   onCardSlideRef.current      = onCardSlide;
+  const onCardQuickviewRef    = useRef(onCardQuickview);
+  onCardQuickviewRef.current  = onCardQuickview;
   const zoomFactorRef         = useRef(zoomFactor);
   const tableBackgroundUrlRef = useRef(tableBackgroundUrl);
   const browseGroupIdRef      = useRef(browseGroupId);
@@ -327,6 +334,12 @@ export default function Dnc3DTable({
         regionSlideX: regionSlideXRef.current || {},
         dropBlocked: (x, y) => !!dropBlockedRef.current?.(x, y),
         cardSwipe: cardSwipeRef.current,
+        ...(onCardQuickviewRef.current ? {
+          onCardQuickview: (engineId, clientX, clientY) => {
+            const dcId = engineId == null ? null : (reverseIdMap.get(engineId) ?? null);
+            onCardQuickviewRef.current?.(dcId, clientX, clientY);
+          },
+        } : {}),
         onCardSwipe: (engineId, direction) => {
           const dcId = reverseIdMap.get(engineId);
           if (dcId != null && onCardSwipeRef.current) onCardSwipeRef.current(dcId, direction);

@@ -59,6 +59,11 @@ function cssUrl(url) {
 // options.onCardClick     — callback(cardId, clientX, clientY) fired on click (no drag)
 // options.onCardContextMenu — callback(cardId, clientX, clientY) fired on right-click
 //                           (the native browser menu is suppressed over cards)
+// options.onCardQuickview — callback(cardIdOrNull, clientX, clientY): a finger held
+//                           still on a card (QUICKVIEW_HOLD_MS) starts a quickview
+//                           instead of a drag; it is then called on every move with
+//                           the card under the finger (null between cards), and
+//                           with null on release, which opens no menu
 // options.onCardHover     — callback(cardId) fired on pointerenter
 // options.onCardHoverEnd  — callback(cardId) fired on pointerleave
 // options.onDragStart     — callback() fired when a drag gesture begins
@@ -98,6 +103,7 @@ export function createDnc3DEngine(options = {}) {
   const onLookUnder      = options.onLookUnder      || null;
   const onCardClick    = options.onCardClick    || null;
   const onCardContextMenu = options.onCardContextMenu || null;
+  const onCardQuickview   = options.onCardQuickview   || null;
   const onCardHover         = options.onCardHover         || null;
   const onCardHoverEnd      = options.onCardHoverEnd      || null;
   const onCardHoverTopBottom = options.onCardHoverTopBottom || null;
@@ -1065,6 +1071,10 @@ export function createDnc3DEngine(options = {}) {
   // in the gap between two different thresholds would either do nothing or
   // both drop AND open the menu. Fingers wobble far more than a cursor, so
   // touch gets a wider deadzone; without it, ordinary taps register as drags.
+  // How long a finger must rest on a card, without moving past dragThreshold,
+  // to start a quickview (onCardQuickview).
+  const QUICKVIEW_HOLD_MS = 400;
+
   function dragThreshold(e) {
     const base = Math.min(window.innerWidth, window.innerHeight) * 0.005;
     return e?.pointerType === 'touch' ? base * 3 : base;
@@ -1293,6 +1303,9 @@ export function createDnc3DEngine(options = {}) {
     liftEl.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      // A touch long-press fires contextmenu (Android): with quickview on,
+      // holding a finger on a card is the quickview, not the menu.
+      if (onCardQuickview && (e.pointerType === 'touch' || quickviewOn || qvTimer)) return;
       if (onCardContextMenu) onCardContextMenu(i, e.clientX, e.clientY);
     });
     // Hover ("active") detection lives on cardEl, not liftEl, so the hit region
@@ -1431,6 +1444,16 @@ export function createDnc3DEngine(options = {}) {
     // onCardSwipe(up/down) instead of picking the card up.
     let swipeGesture = false;
     let slideGesture = false;
+    // Quickview (onCardQuickview): a finger held still on the card for
+    // QUICKVIEW_HOLD_MS. qvTimer is pending until then; moving past the drag
+    // threshold first cancels it, so drags, swipes and pans start as before.
+    let qvTimer = null, quickviewOn = false, qvLastX = 0, qvLastY = 0;
+    const reportQuickview = (x, y) => {
+      const el = topCardElAtPoint(x, y);
+      const under = el ? cards.find(c => c.cardEl === el) : null;
+      onCardQuickview(under ? under.id : null, x, y);
+    };
+    const cancelQuickviewTimer = () => { if (qvTimer) { clearTimeout(qvTimer); qvTimer = null; } };
     // Recent pointer positions during a drag, for fling detection at release.
     let flingSamples = [];
     // The pointer startDragFn armed, or null when no gesture is in flight.
@@ -1483,6 +1506,20 @@ export function createDnc3DEngine(options = {}) {
       isDragging = false;
       swipeGesture = false;
       slideGesture = false;
+      cancelQuickviewTimer();
+      quickviewOn = false;
+      if (onCardQuickview && e.pointerType === 'touch') {
+        const pid = e.pointerId;
+        qvLastX = e.clientX; qvLastY = e.clientY;
+        qvTimer = setTimeout(() => {
+          qvTimer = null;
+          if (activePointerId !== pid || isDragging || swipeGesture || slideGesture || panRegionId !== null) return;
+          quickviewOn = true;
+          cardEl.classList.remove('dnc3d-card-hovered');
+          syncAbilityBtn(card);
+          reportQuickview(qvLastX, qvLastY);
+        }, QUICKVIEW_HOLD_MS);
+      }
       flingSamples = [];
       dragStack  = null;
       dragStackCards = [];
@@ -1509,6 +1546,8 @@ export function createDnc3DEngine(options = {}) {
       if (!liftEl.hasPointerCapture(e.pointerId)) return;
       const dx = e.clientX - startX;
       const dy = e.clientY - startY;
+      qvLastX = e.clientX; qvLastY = e.clientY;
+      if (quickviewOn) { reportQuickview(e.clientX, e.clientY); return; }
 
       // An ongoing touch pan: scroll the region with the finger, nothing else.
       if (panRegionId !== null) {
@@ -1530,6 +1569,7 @@ export function createDnc3DEngine(options = {}) {
       if (swipeGesture) return;
       if (slideGesture) { onCardSlide(card.id, 'move', dx, null); return; }
       if (!isDragging && Math.hypot(dx, dy) >= dragThreshold(e)) {
+        cancelQuickviewTimer();
         if (_cardSwipeOn && onCardSwipe && Math.abs(dy) > Math.abs(dx)) {
           swipeGesture = true;
           return;
@@ -1942,6 +1982,15 @@ export function createDnc3DEngine(options = {}) {
       // releasePointerCapture throws if the pointer isn't captured, which is the
       // normal case for pointercancel (the browser released it already).
       if (liftEl.hasPointerCapture(e.pointerId)) liftEl.releasePointerCapture(e.pointerId);
+      cancelQuickviewTimer();
+      if (quickviewOn) {
+        quickviewOn = false;
+        onCardQuickview(null, e.clientX, e.clientY);
+        const blockClick = (ce) => { ce.stopPropagation(); window.removeEventListener('click', blockClick, true); };
+        window.addEventListener('click', blockClick, true);
+        setTimeout(() => window.removeEventListener('click', blockClick, true), 400);
+        return;
+      }
       // A touch pan ends here: no drop, no click, no menu.
       if (panRegionId !== null) {
         panRegionId = null;
