@@ -23,7 +23,7 @@ const releases = [
           src: "/videos/whats-new-mobile-layout.webm",
           type: "video/webm",
           mp4: "/videos/whats-new-mobile-layout.mp4",
-          ariaLabel: "The mobile layout on a phone: tapping a card to see it, then using the favorites wheel to add damage to an enemy",
+          ariaLabel: "The mobile layout on a phone: pressing the table opens the favorites wheel, then two taps add damage to an enemy",
           portrait: true,
         },
         items: [
