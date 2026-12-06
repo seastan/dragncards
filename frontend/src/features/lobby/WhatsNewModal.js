@@ -15,8 +15,26 @@ const releases = [
     version: 3.1,
     whatsNewVersion: 3,
     date: "Dec 4, 2026",
-    title: "Favorite Hotkeys, Hidden Piles & Mobile Layout",
+    title: "Mobile Layout, Favorite Hotkeys & Hidden Piles",
     sections: [
+      {
+        heading: "📱 Mobile Layout",
+        media: {
+          src: "/videos/whats-new-mobile-layout.webm",
+          type: "video/webm",
+          mp4: "/videos/whats-new-mobile-layout.mp4",
+          ariaLabel: "The mobile layout on a phone: tapping a card to see it, then using the favorites wheel to add damage to an enemy",
+          portrait: true,
+        },
+        items: [
+          "Games that support it (currently Lord of the Rings LCG) now have a layout built for phones: tall, one-handed, and arranged to fit a portrait screen.",
+          "On a phone or tablet you will be offered it when you join a game, or turn it on any time in View > Preferences > This device. It only changes that device, so your desktop stays as it is, and other players in the room see no difference.",
+          "Tap a card to see it full size with its menu underneath. Decks, discards and other piles are tucked into a Piles drawer you can drag cards in and out of.",
+          "Hotkeys work without a keyboard: arm a token or card action from the Hotkeys menu and tap cards to apply it (with a token armed, swipe a card up or down to add or remove one), or press on the table for the favorites wheel.",
+          "Swipe across the top bar to check each player's stats, and use Look to see their board. A Gesture Guide in the ☰ menu shows every gesture.",
+          "Tip: add DragnCards to your home screen for a full-screen experience.",
+        ],
+      },
       {
         heading: "⭐ Favorite Hotkeys Wheel",
         media: {
@@ -46,24 +64,6 @@ const releases = [
           "Drag cards onto and off the piles in the drawer just as you would on the table. Each pile shows its name and card count, with buttons to browse it or open its menu.",
           "In 3D mode, rest the pointer on a pile for a second to spread all of its cards out over the table, then drag any of them where you need it.",
           "The drawer lists piles that have cards; click Show all to see every pile.",
-        ],
-      },
-      {
-        heading: "📱 Mobile Layout",
-        media: {
-          src: "/videos/whats-new-mobile-layout.webm",
-          type: "video/webm",
-          mp4: "/videos/whats-new-mobile-layout.mp4",
-          ariaLabel: "The mobile layout on a phone: tapping a card to see it, then using the favorites wheel to add damage to an enemy",
-          portrait: true,
-        },
-        items: [
-          "Games that support it (currently Lord of the Rings LCG) now have a layout built for phones: tall, one-handed, and arranged to fit a portrait screen.",
-          "On a phone or tablet you will be offered it when you join a game, or turn it on any time in View > Preferences > This device. It only changes that device, so your desktop stays as it is, and other players in the room see no difference.",
-          "Tap a card to see it full size with its menu underneath. Decks, discards and other piles are tucked into a Piles drawer you can drag cards in and out of.",
-          "Hotkeys work without a keyboard: arm a token or card action from the Hotkeys menu and tap cards to apply it (with a token armed, swipe a card up or down to add or remove one), or press on the table for the favorites wheel.",
-          "Swipe across the top bar to check each player's stats, and use Look to see their board. A Gesture Guide in the ☰ menu shows every gesture.",
-          "Tip: add DragnCards to your home screen for a full-screen experience.",
         ],
       },
     ],
