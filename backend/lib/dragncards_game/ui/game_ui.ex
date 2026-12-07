@@ -522,10 +522,9 @@ defmodule DragnCardsGame.GameUI do
       stack_ids = game["groupById"][dest_group_id]["stackIds"]
       stack_id = Enum.at(stack_ids, dest_stack_index)
 
-      # Apply onCardLeave first and resolve any triggers
+      # Apply onCardLeave first. Its paths trigger rules below along with the
+      # rest of the move.
       {game, cardleave_pathstrings} = ucs_apply_dict(game, card_id, orig_group["onCardLeave"], allow_flip)
-      AutomationRules.apply_automation_rules_for_update_pathstrings(game, game_old, cardleave_pathstrings, ["cardById", card_id], ["cardleave_pathstrings:#{card_name}" | trace])
-
 
       {game, position_pathstrings} = ucs_card_position(game, card_id, dest_group_id, stack_id, dest_stack_index, dest_card_index, parent_card, move_options)
 

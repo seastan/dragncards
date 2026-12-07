@@ -305,6 +305,49 @@ defmodule DragnCardsGame.Evaluate do
   # the fast paths only apply to real game maps.
   defguardp is_plain_map(game) when is_map(game) and not is_struct(game)
 
+  @doc """
+  Same result as evaluating `["VAR", name, value_code]` for each
+  `{name, value_code}` in turn, without the per-statement overhead. Falls back
+  to evaluating the VAR statements whenever anything is unusual, so errors
+  read exactly as they would from VAR.
+  """
+  def bind_vars(game, bindings, trace \\ [])
+
+  def bind_vars(%{"currentScopeIndex" => prev, "variables" => vars} = game, bindings, trace)
+      when is_integer(prev) and prev >= 0 and is_plain_map(vars) and is_plain_map(game) do
+    # VAR only leaves its scope when it returns a game, so anything that is
+    # not a game takes the slow path.
+    if is_game(game) do
+      check_deadline("VAR", trace)
+
+      try do
+        Enum.reduce(bindings, game, fn {name, value_code}, acc ->
+          # VAR runs one scope down: its value is evaluated and stored there,
+          # and leaving VAR clears the scope below that.
+          current = prev + 1
+          acc = enter_scope(acc, current)
+          value = evaluate(acc, value_code, [name | trace])
+
+          acc
+          |> put_scoped_var(current, name, value)
+          |> exit_scope(current)
+        end)
+      rescue
+        _ -> bind_vars_slow(game, bindings, trace)
+      end
+    else
+      bind_vars_slow(game, bindings, trace)
+    end
+  end
+
+  def bind_vars(game, bindings, trace), do: bind_vars_slow(game, bindings, trace)
+
+  defp bind_vars_slow(game, bindings, trace) do
+    Enum.reduce(bindings, game, fn {name, value_code}, acc ->
+      evaluate(acc, ["VAR", name, value_code], trace)
+    end)
+  end
+
   def evaluate(game, code, trace \\ [])
 
   def evaluate(game, code, _trace) when is_self_evaluating(code) and is_plain_map(game), do: code
