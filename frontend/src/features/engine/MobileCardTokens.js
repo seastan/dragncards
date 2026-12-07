@@ -126,27 +126,36 @@ const CardFace = ({ cardId, style }) => {
   );
 };
 
+// The card and, under it, the caption (if any): the caption takes no width
+// of its own, so it wraps to the card's width rather than widening the column.
+const CardWithCaption = ({ cardId, caption, onTap, align = "center", style }) => (
+  <div onClick={onTap} style={{ display: "flex", flexDirection: "column", alignItems: align, minHeight: 0, ...style }}>
+    <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex", alignItems: "center", justifyContent: align }}>
+      <CardFace cardId={cardId} style={{ maxWidth: "100%", maxHeight: "100%" }}/>
+    </div>
+    {caption &&
+      <div style={{ flex: "0 0 auto", width: 0, minWidth: "100%", paddingTop: 6, fontSize: 12, lineHeight: 1.3, color: "#9ca3af", textAlign: "center" }}>
+        {caption}
+      </div>}
+  </div>
+);
+
 // Fills its container (the sheet's top half). onImageTap: tapping the card
-// itself (not the token controls) closes the sheet, as before.
-export const MobileCardWithTokens = ({ cardId, onImageTap }) => {
+// itself (not the token controls) closes the sheet. caption: a line under the
+// card (the sheet says how to close it).
+export const MobileCardWithTokens = ({ cardId, onImageTap, caption = null }) => {
   const tokenTypes = useCardTokenTypes(cardId);
   const landscape = useIsLandscape(cardId);
   const stop = (e) => e.stopPropagation();
 
   if (tokenTypes.length === 0) {
-    return (
-      <div onClick={onImageTap} style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <CardFace cardId={cardId} style={{ maxWidth: "100%", maxHeight: "100%" }}/>
-      </div>
-    );
+    return <CardWithCaption cardId={cardId} caption={caption} onTap={onImageTap} style={{ width: "100%", height: "100%", justifyContent: "center" }}/>;
   }
 
   if (landscape) {
     return (
       <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", gap: 10, minHeight: 0 }}>
-        <div onClick={onImageTap} style={{ flex: "1 1 auto", minHeight: 0, display: "flex", alignItems: "flex-start", justifyContent: "center" }}>
-          <CardFace cardId={cardId} style={{ maxWidth: "100%", maxHeight: "100%" }}/>
-        </div>
+        <CardWithCaption cardId={cardId} caption={caption} onTap={onImageTap} style={{ flex: "1 1 auto" }}/>
         {/* Scrolls sideways when there are more columns than fit. The grid sits
             inside at its natural width and centres itself with auto margins,
             which (unlike justify-content: center) never pushes the first
@@ -173,9 +182,7 @@ export const MobileCardWithTokens = ({ cardId, onImageTap }) => {
 
   return (
     <div style={{ width: "100%", height: "100%", display: "flex", gap: 12, minHeight: 0 }}>
-      <div onClick={onImageTap} style={{ flex: "0 1 auto", minWidth: 0, height: "100%", display: "flex", alignItems: "center", justifyContent: "flex-start" }}>
-        <CardFace cardId={cardId} style={{ maxHeight: "100%", maxWidth: "100%" }}/>
-      </div>
+      <CardWithCaption cardId={cardId} caption={caption} onTap={onImageTap} style={{ flex: "0 1 auto", minWidth: 0, height: "100%", justifyContent: "center" }}/>
       <div
         onClick={stop}
         style={{

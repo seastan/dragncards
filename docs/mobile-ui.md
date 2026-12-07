@@ -31,9 +31,13 @@ first tap goes full screen.
   layout's `hiddenPiles` as real piles you drag cards onto and off, each with
   its name, count, and browse / menu buttons. Four per page, with arrows past
   that. *Chat* slides chat/log up from the bottom.
-- **Card tap** opens a full-screen sheet: the card on the top half, its menu
-  options (scrollable) on the next third, and a *View table* button. Group menus
-  use the same sheet with the group's name on top. No hover preview.
+- **Card tap** opens a full-screen sheet: the card on the top half, with "Tap
+  the card to close this menu" under it (a tap on the card closes it), and
+  below, three tabs: *Favorite hotkeys* (the favourites that are card hotkeys),
+  *All hotkeys* and *Menu* (the card menu). It opens on the tab last picked
+  this session, else on the favourites if there are any, else the menu. Group
+  menus use the same sheet with the group's name on top (tap it to close) and
+  just the menu. No hover preview.
 - **Quickview** (`MobileQuickview.js`, the engine's `onCardQuickview`): a finger
   held still on a card for 0.4s shows a large picture of it (the face the
   player can see) on the half of the screen away from the finger. Still
@@ -189,9 +193,10 @@ options (Plugin Options, Clear table, ...) get a sensible one.
 
 ## Hotkeys without a keyboard
 
-- **Card view → Hotkeys** lists the plugin's card hotkeys (`hotkeys.card`)
+- **Card view → All hotkeys** lists the plugin's card hotkeys (`hotkeys.card`)
   and the engine's card ones (target, arrow, trigger ability); a tap runs one
-  on that card and returns to the table.
+  on that card and returns to the table. *Favorite hotkeys* lists the ones
+  starred in the bottom bar's Hotkeys → Card tab.
 - **Bottom bar → Hotkeys** has four tabs:
   - *Token* (`hotkeys.token` entries with a `tokenType`) and *Card* (`hotkeys.card`,
     action entries in `hotkeys.token`, and the engine's target / arrow): tap one

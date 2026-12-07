@@ -2,50 +2,55 @@ import React, { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { DropdownMenuCommon } from "./DropdownMenuCommon";
 import { MobileCardWithTokens } from "./MobileCardTokens";
-import { MobileHotkeyList, useCardHotkeyItems, useRunHotkey } from "./MobileHotkeys";
+import { MobileHotkeyList, useCardHotkeyItems, useFavoriteHotkeys, useRunHotkey, hotkeyId } from "./MobileHotkeys";
 import { setActiveCardId, setDropdownMenu } from "../store/playerUiSlice";
 import { Z_INDEX } from "./functions/common";
 
 // Mobile UI's replacement for the floating card / group menu, which a phone
 // screen clips. A full-screen sheet:
-//   top 1/2  — the card and its token adjusters (MobileCardTokens); a group
-//              menu shows its title
-//   next 1/3 — the menu's options, scrollable — or, for a card, its hotkeys
-//   last 1/6 — Hotkeys / Menu toggle (cards only) and "View table", which
-//              closes the sheet
-// The options are the regular menus (DropdownMenuCommon) in embedded mode, so
+//   top half — the card and its token adjusters (MobileCardTokens), with "tap
+//              the card to close" under it; a group menu shows its title.
+//              Tapping the card (or the title) closes the sheet.
+//   the rest — for a card, three tabs: its favourite card hotkeys, all its card
+//              hotkeys, and its menu; for a group, its menu. Scrollable.
+// The menu is the regular one (DropdownMenuCommon) in embedded mode, so
 // everything a plugin adds to its card/group menus shows up here unchanged.
 
-const SheetButton = ({ onClick, children, active = false }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className="mobile-sheet-button"
-    style={{
-      flex: 1,
-      height: 48,
-      borderRadius: 6,
-      border: `1px solid ${active ? "#9ca3af" : "#4b5563"}`,
-      color: "#e5e7eb",
-      fontSize: 16,
-      fontWeight: 500,
-      letterSpacing: "0.01em",
-      touchAction: "manipulation",
-      WebkitTapHighlightColor: "transparent",
-    }}>
-    {children}
-  </button>
+const CARD_TABS = [
+  ["favorites", "Favorite hotkeys"],
+  ["hotkeys", "All hotkeys"],
+  ["menu", "Menu"],
+];
+// The tab last picked, for the next card this session (until one is picked:
+// favourites if there are any, else the menu).
+let lastCardTab = null;
+
+const CloseCaption = ({ children }) => (
+  <div style={{ fontSize: 12, color: "#9ca3af", textAlign: "center", paddingTop: 6 }}>{children}</div>
 );
+
+// The favourites that are card hotkeys (starred in the Hotkeys menu's Card
+// tab, where they're kept as armable "arm:card:Q" ids), as this sheet's items.
+const useFavoriteCardHotkeys = (cardHotkeys) => {
+  const { favs } = useFavoriteHotkeys();
+  const byId = Object.fromEntries(cardHotkeys.map(item => [hotkeyId(item), item]));
+  return favs.filter(id => id.startsWith("arm:")).map(id => byId[id.slice(4)]).filter(Boolean);
+};
 
 export const MobileMenuSheet = React.memo(() => {
   const dispatch = useDispatch();
   const dropdownMenu = useSelector(state => state?.playerUi?.dropdownMenu);
   const cardHotkeys = useCardHotkeyItems();
+  const favoriteHotkeys = useFavoriteCardHotkeys(cardHotkeys);
   const runHotkey = useRunHotkey();
-  const [showHotkeys, setShowHotkeys] = useState(false);
-  // Each sheet opens on its menu.
+  const [tab, setTabState] = useState("menu");
+  const setTab = (t) => { lastCardTab = t; setTabState(t); };
+  // Each card's sheet opens on the last tab picked.
   const sheetKey = dropdownMenu ? `${dropdownMenu.type}:${dropdownMenu.cardId || dropdownMenu.group?.id}` : null;
-  useEffect(() => { setShowHotkeys(false); }, [sheetKey]);
+  const hasFavorites = favoriteHotkeys.length > 0;
+  useEffect(() => {
+    setTabState(lastCardTab || (hasFavorites ? "favorites" : "menu"));
+  }, [sheetKey]);  // eslint-disable-line react-hooks/exhaustive-deps
   if (!dropdownMenu) return null;
 
   const close = () => {
@@ -53,7 +58,7 @@ export const MobileMenuSheet = React.memo(() => {
     dispatch(setActiveCardId(null));
   };
   const isCard = dropdownMenu.type === "card";
-  const listingHotkeys = isCard && showHotkeys;
+  const run = (item) => { runHotkey(item); close(); };
 
   return (
     <div
@@ -73,46 +78,55 @@ export const MobileMenuSheet = React.memo(() => {
       }}>
       <div
         onClick={isCard ? undefined : close}
-        style={{ flex: "0 0 50%", minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 12, boxSizing: "border-box" }}>
+        style={{ flex: "0 0 50%", minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 12, boxSizing: "border-box" }}>
         {isCard
-          ? <MobileCardWithTokens cardId={dropdownMenu.cardId} onImageTap={close}/>
-          : <div style={{ fontSize: 22, fontWeight: 600, textAlign: "center" }}>{dropdownMenu.title}</div>}
+          ? <MobileCardWithTokens cardId={dropdownMenu.cardId} onImageTap={close} caption="Tap the card to close this menu"/>
+          : <>
+              <div style={{ fontSize: 22, fontWeight: 600, textAlign: "center" }}>{dropdownMenu.title}</div>
+              <CloseCaption>Tap here to close this menu</CloseCaption>
+            </>}
       </div>
+      {isCard &&
+        <div style={{ flex: "0 0 auto", display: "flex", borderTop: "1px solid rgba(255,255,255,0.1)", background: "#1f2937" }}>
+          {CARD_TABS.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id)}
+              style={{
+                flex: 1,
+                height: 44,
+                fontSize: 14,
+                fontWeight: 600,
+                color: tab === id ? "#ffffff" : "#9ca3af",
+                borderBottom: `2px solid ${tab === id ? "#e5e7eb" : "transparent"}`,
+                touchAction: "manipulation",
+                WebkitTapHighlightColor: "transparent",
+              }}>
+              {label}
+            </button>
+          ))}
+        </div>}
       <div
         style={{
-          flex: "0 0 33.333%",
+          flex: "1 1 auto",
           minHeight: 0,
           overflowY: "auto",
           WebkitOverflowScrolling: "touch",
           borderTop: "1px solid rgba(255,255,255,0.1)",
-          borderBottom: "1px solid rgba(255,255,255,0.1)",
           background: "#242526",
           fontSize: 16,
         }}>
-        {listingHotkeys
-          ? <>
-              <div className="menu-title" style={{ padding: "8px 0 4px" }}>{dropdownMenu.title}: hotkeys</div>
-              <MobileHotkeyList items={cardHotkeys} onRun={(item) => { runHotkey(item); close(); }}/>
-            </>
-          : <DropdownMenuCommon mouseX={0} mouseY={0} embedded/>}
-      </div>
-      {/* Styled like the game's own controls (top bar, Get Up / Look):
-          gray-700 on a gray-800 strip, gray-600 border, gray-200 text. */}
-      <div style={{
-        flex: "1 1 auto",
-        minHeight: 0,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 10,
-        padding: "10px 16px",
-        background: "#1f2937",
-      }}>
-        {isCard && cardHotkeys.length > 0 &&
-          <SheetButton onClick={() => setShowHotkeys(!showHotkeys)} active={showHotkeys}>
-            {showHotkeys ? "Menu" : "Hotkeys"}
-          </SheetButton>}
-        <SheetButton onClick={close}>View table</SheetButton>
+        {!isCard || tab === "menu"
+          ? <DropdownMenuCommon mouseX={0} mouseY={0} embedded/>
+          : tab === "hotkeys"
+            ? <MobileHotkeyList items={cardHotkeys} onRun={run}/>
+            : hasFavorites
+              ? <MobileHotkeyList items={favoriteHotkeys} onRun={run}/>
+              : <div style={{ padding: "16px 14px", fontSize: 14, color: "#9ca3af", lineHeight: 1.4 }}>
+                  No favourite card hotkeys yet. Star them in the <b>Hotkeys</b> menu's <b>Card</b> tab
+                  and they'll be listed here.
+                </div>}
       </div>
     </div>
   );

@@ -186,7 +186,7 @@
     transition: height var(--speed) ease;
   }
 
-  /* Mobile card / group sheet (MobileMenuSheet): the "View table" button,
+  /* Mobile buttons (token steppers, the Gesture Guide, the hotkey bar),
      in the colours of the game's own controls. */
   .mobile-sheet-button {
     background-color: #374151;
