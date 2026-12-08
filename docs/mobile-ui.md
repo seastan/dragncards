@@ -219,6 +219,12 @@ options (Plugin Options, Clear table, ...) get a sensible one.
     Near a screen edge the ring is shifted inward to fit; the pick follows the
     direction the finger moves from where it pressed, so it still goes to the
     bubble the finger heads for.
+  - A ring holds 8 bubbles (`wheelSlots`). With more favourites, its bottom
+    bubble is an indigo "…": releasing on it swaps in the next ring
+    (favourites 8–15, or 8–14 and another "…" when there are more than 15,
+    and so on). That ring stays up and is tapped, not dragged: a tap on a
+    bubble runs / arms it, a tap anywhere else closes it. Desktop's ring
+    works the same way with the mouse.
 - **Piles:** tapping a card in a pile (deck, discard, drawer pile) opens the
   pile's menu; its first option, *Select top card*, opens that card's view.
   Not while the pile is open in Browse: a tap there is on that card.

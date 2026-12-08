@@ -240,7 +240,7 @@ export const Table = React.memo(({onDragEnd}) => {
             {/* What a favourite (panel or ring) switched on; touch mode's bar shows its own. */}
             {touchAction && !touchMode &&
               <ArmedHotkeyPill touchAction={touchAction} onClear={() => setTouchAction(null)}/>}
-            <RadialMenuOverlay menu={radial.menu} items={radial.items}
+            <RadialMenuOverlay menu={radial.menu} items={radial.items} onPick={radial.onPick} onClose={radial.onClose}
               editNote={<>To edit this menu: <b>View → Favorite hotkeys → Edit</b></>}/>
             {drawerGeometry &&
               <DrawerEdgeTab count={drawerGeometry.withCards} open={drawer.open} onOpen={() => drawer.setOpen(true)}/>}
