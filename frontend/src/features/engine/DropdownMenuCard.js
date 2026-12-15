@@ -144,7 +144,8 @@ export const DropdownMenuCard = React.memo(({
     <div 
       className="dropdown" 
       style={embedded ? EMBEDDED_MENU_STYLE : { height: menuHeight, zIndex: Z_INDEX.DropdownMenu, top: top, left: left }}>
-        <div className="menu-title">{dropdownMenu.title}</div>
+        {/* Embedded (the mobile sheet) shows the card / group itself above. */}
+        {!embedded && <div className="menu-title">{dropdownMenu.title}</div>}
 
         {activeMenu === "main" &&
         <div className="menu">
