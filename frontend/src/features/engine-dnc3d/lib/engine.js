@@ -1133,7 +1133,8 @@ export function createDnc3DEngine(options = {}) {
   function createCard(tiltEl, cardInfo) {
     const { id: i, frontImageUrl, frontImageUrlDefault = null,
             backImageUrl, backImageUrlDefault = null, frontSide = 'A', backSide = 'B',
-            angle = 0, faceW = null, faceH = null, borderColor = null, hasAbility = false } = cardInfo;
+            angle = 0, faceW = null, faceH = null, borderColor = null, hasAbility = false,
+            gameRotation = 0 } = cardInfo;
     const color = COLORS[i % COLORS.length];
 
     const liftEl = document.createElement('div');
@@ -1144,7 +1145,7 @@ export function createDnc3DEngine(options = {}) {
     cardEl._angle               = angle;
     cardEl._animating           = false;
     cardEl._layoutRotation      = 0;
-    cardEl._gameRotation        = 0;
+    cardEl._gameRotation        = gameRotation;
     cardEl._rotTransId          = null;
     cardEl._peeking             = false;
     cardEl._triggeredTimestamp  = null;
@@ -1256,7 +1257,7 @@ export function createDnc3DEngine(options = {}) {
     liftEl.style.zIndex    = i + 1;
     liftEl.style.transform = `translateZ(${BASE_LIFT}px)`;
     cardEl._heightScale    = cardHeightScaleForTilt(_currentDeg);
-    cardEl.style.transform = cardTransform(angle, 0, 1, 0, cardEl._heightScale);
+    cardEl.style.transform = cardTransform(angle, gameRotation, 1, 0, cardEl._heightScale);
 
     tiltEl.appendChild(liftEl);
 

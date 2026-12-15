@@ -103,6 +103,12 @@ export function adaptGameState(game, layoutRegions, gameDef, language, observing
       // Whether the current face has a triggerable automation ability — drives
       // the lightning-bolt affordance shown on hover (mirrors the 2D AbilityButton).
       hasAbility: currentFace.ability !== undefined && currentFace.ability !== null,
+      // Exhaustion etc., as the engine's reconcile reads it (per-player value
+      // first). Created at it, a rebuilt table doesn't swing exhausted cards
+      // upright and back.
+      gameRotation: (card.rotationByPlayer && observingPlayerN && card.rotationByPlayer[observingPlayerN] !== undefined)
+        ? card.rotationByPlayer[observingPlayerN]
+        : (card.rotation || 0),
     };
   });
 
