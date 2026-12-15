@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
 import { useDispatch, useSelector } from 'react-redux';
 import styled from "@emotion/styled";
 import { Droppable } from "@seastan/react-beautiful-dnd";
@@ -25,14 +25,39 @@ export const DropZone = styled.div`
   /* stop the list collapsing when empty */
   position: absolute;
   display: ${props => props.direction === "vertical" ? "" : "block"};
-  overflow-x: ${props => props.type === "row" ? "auto" : props.type === "fan" ? "hidden" : "visible"};
-  overflow-y: ${props => props.type === "row" ? "visible" : "visible"};
+  overflow-x: ${props => props.type === "row" || (props.type === "fan" && props.direction === "horizontal") ? "auto" : props.type === "fan" ? "hidden" : "visible"};
+  overflow-y: ${props => props.type === "fan" && props.direction === "vertical" ? "auto" : (props.type === "row" || props.type === "fan") ? "hidden" : "visible"};
   white-space: nowrap;
   width: calc(100% - ${props => props.margin}dvh);
   height: 100%;
   min-height: 100%;
   padding: 0.5dvh;
   margin: 0 0 0 ${props => props.margin}dvh;
+  /* Firefox can render overlay scrollbars that auto-hide, leaving no visible
+     scroll affordance. Force a thin, always-visible scrollbar in Firefox; the
+     chevron buttons below still provide the primary affordance everywhere. */
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.45) rgba(0, 0, 0, 0.35);
+`;
+
+const ScrollArrow = styled.button`
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3dvh;
+  height: 6dvh;
+  padding: 0;
+  color: rgba(255, 255, 255, 0.95);
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 3px;
+  cursor: pointer;
+  pointer-events: auto;
+  &:hover { background: rgba(255, 255, 255, 0.2); }
 `;
 
 const StacksListSorted = React.memo(({
@@ -90,12 +115,42 @@ export const DroppableRegion = React.memo(({
 }) => {
   const showPileImage = true; //useSelector(state => state?.playerUi?.dragging?.stackId && region.type === "pile");
   const containerRef = useRef(null);
+  const dropZoneRef  = useRef(null);
   const dispatch = useDispatch();
   console.log("Rendering Stacks for ",groupId, region);
   const layout = useLayout();
   const rowSpacing = layout?.rowSpacing;
   const group = useSelector(state => state?.gameUi?.game?.groupById?.[groupId]);
   const stackIds = group.stackIds;
+
+  const scrollable = region.type === "row" || region.type === "fan";
+  const isVertical  = region.direction === "vertical";
+  const [canPrev, setCanPrev] = useState(false);
+  const [canNext, setCanNext] = useState(false);
+
+  const updateScrollArrows = useCallback(() => {
+    const el = dropZoneRef.current;
+    if (!el) return;
+    const max = isVertical ? el.scrollHeight - el.clientHeight : el.scrollWidth - el.clientWidth;
+    const off = isVertical ? el.scrollTop : el.scrollLeft;
+    setCanPrev(off > 1);
+    setCanNext(off < max - 1);
+  }, [isVertical]);
+
+  useEffect(() => {
+    updateScrollArrows();
+    window.addEventListener('resize', updateScrollArrows);
+    return () => window.removeEventListener('resize', updateScrollArrows);
+  }, [updateScrollArrows]);
+
+  useEffect(updateScrollArrows, [stackIds, updateScrollArrows]);
+
+  const scrollRegionBy = (dir) => {
+    const el = dropZoneRef.current;
+    if (!el) return;
+    const amount = (isVertical ? el.clientHeight : el.clientWidth) * 0.6 * dir;
+    el.scrollBy({ [isVertical ? 'top' : 'left']: amount, behavior: 'smooth' });
+  };
 
   useEffect(() => {
     dispatch(setDroppableRefs({id: groupId, ref: containerRef.current}));
@@ -132,7 +187,8 @@ export const DroppableRegion = React.memo(({
                 </PileImage>
               }
               <DropZone 
-                ref={dropProvided.innerRef} 
+                ref={(el) => { dropZoneRef.current = el; dropProvided.innerRef(el); }}
+                onScroll={updateScrollArrows}
                 direction={region.direction}
                 type={region.type}
                 margin={region.type === "row" ? rowSpacing/2 : 0}>
@@ -155,6 +211,22 @@ export const DroppableRegion = React.memo(({
                   }
                 {dropProvided.placeholder}
               </DropZone>
+              {scrollable && canPrev &&
+                <ScrollArrow
+                  style={isVertical ? { top: "0.5dvh", left: "50%", transform: "translateX(-50%)" } : { left: "0.5dvh" }}
+                  onClick={(e) => { e.stopPropagation(); scrollRegionBy(-1); }}
+                >
+                  <svg viewBox="0 0 24 24" width="60%" height="60%" style={{ fill: "none", stroke: "currentColor", strokeWidth: 3, strokeLinecap: "round", strokeLinejoin: "round", transform: isVertical ? "rotate(90deg)" : "" }}><path d="M15 18l-6-6 6-6"/></svg>
+                </ScrollArrow>
+              }
+              {scrollable && canNext &&
+                <ScrollArrow
+                  style={isVertical ? { bottom: "0.5dvh", left: "50%", transform: "translateX(-50%)" } : { right: "0.5dvh" }}
+                  onClick={(e) => { e.stopPropagation(); scrollRegionBy(1); }}
+                >
+                  <svg viewBox="0 0 24 24" width="60%" height="60%" style={{ fill: "none", stroke: "currentColor", strokeWidth: 3, strokeLinecap: "round", strokeLinejoin: "round", transform: isVertical ? "rotate(90deg)" : "" }}><path d="M9 18l6-6-6-6"/></svg>
+                </ScrollArrow>
+              }
           </Container>
         )
       }}
