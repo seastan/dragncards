@@ -1830,14 +1830,48 @@ export function createDnc3DEngine(options = {}) {
             const cardPos  = tiltSpacePosOf(targetCard);
             const cardLeft = cardPos.left;
             const cardTop  = cardPos.top;
+            const labelEl = _attachTargetIconEl.querySelector('.dnc3d-attach-label');
+            // Populate the grow-out label: "Attach to" / <card name> / (side).
+            // The name is the stack's parent (base) card, not the edge card the
+            // icon sits next to.
+            if (labelEl) {
+              const parentCardId = stacks[newHoverAttachStackId]?.cardIds?.[0];
+              const name = (getCardName && parentCardId != null) ? (getCardName(parentCardId) || '') : '';
+              labelEl.querySelector('.dnc3d-attach-label-name').textContent = name;
+              labelEl.querySelector('.dnc3d-attach-label-side').textContent = `(${newHoverAttachSide})`;
+            }
             // The icon sits on the edge the attachment will land against — the
             // card's center for a behind-attach, which has no edge of its own.
-            const edgeX = newHoverAttachSide === 'left'  ? cardLeft
+            let edgeX = newHoverAttachSide === 'left'  ? cardLeft
                         : newHoverAttachSide === 'right' ? cardLeft + cw
                         : cardLeft + cw / 2;
-            const edgeYTilt = newHoverAttachSide === 'top'    ? cardTop
+            let edgeYTilt = newHoverAttachSide === 'top'    ? cardTop
                             : newHoverAttachSide === 'bottom' ? cardTop + ch
                             : cardTop + ch / 2;
+            // A finger covers the card it's over, and the target edge with
+            // it: on a touch drag, float the icon and its label above the
+            // dragged card instead, centred on the finger and grown to the
+            // right, kept on the table.
+            const touchDrag = e.pointerType === 'touch';
+            if (touchDrag) {
+              labelEl?.classList.remove('dnc3d-attach-label-out-left');
+              labelEl?.classList.add('dnc3d-attach-label-out-right');
+              _attachTargetIconEl.style.fontSize = (iconSize * 0.22) + 'px';
+              // The label's inner half hides behind the disc.
+              const totalW = iconSize / 2 + (labelEl?.offsetWidth || 0);
+              let dragTop = Infinity;
+              dragStackCards.forEach(c => {
+                const r = c?.liftEl?.getBoundingClientRect();
+                if (r?.height) dragTop = Math.min(dragTop, r.top);
+              });
+              const topTp = Number.isFinite(dragTop)
+                ? screenToTableAtZ(e.clientX, dragTop, 0, _tiltEl, _currentDeg).y
+                : cy - ch;
+              const margin = iconSize * 0.15;
+              const left = Math.max(margin, Math.min(tw - totalW - margin, cx - totalW / 2));
+              edgeX     = left + iconSize / 2;
+              edgeYTilt = Math.max(iconSize / 2 + margin, topTp - iconSize / 2 - margin);
+            }
             const iconZ = (dragStackCards[0]?.liftPx ?? 0) + window.innerHeight * 0.02;
 
             const rad  = _currentDeg * Math.PI / 180;
@@ -1856,21 +1890,15 @@ export function createDnc3DEngine(options = {}) {
             // Font scales with the icon so the label reads consistently at any zoom.
             _attachTargetIconEl.style.fontSize  = (iconSize * 0.22) + 'px';
 
-            // Populate the grow-out label: "Attach to" / <card name> / (side).
-            // The name is the stack's parent (base) card, not the edge card the
-            // icon sits next to.
-            const labelEl = _attachTargetIconEl.querySelector('.dnc3d-attach-label');
             if (labelEl) {
-              const parentCardId = stacks[newHoverAttachStackId]?.cardIds?.[0];
-              const name = (getCardName && parentCardId != null) ? (getCardName(parentCardId) || '') : '';
-              labelEl.querySelector('.dnc3d-attach-label-name').textContent = name;
-              labelEl.querySelector('.dnc3d-attach-label-side').textContent = `(${newHoverAttachSide})`;
               // Grow away from the card edge: the icon sits on the card's `side`
               // edge, so a left-attach grows further left and everything else
               // (right, and the top/bottom/behind icons centered over the card)
               // grows to the right.
-              labelEl.classList.toggle('dnc3d-attach-label-out-left',  newHoverAttachSide === 'left');
-              labelEl.classList.toggle('dnc3d-attach-label-out-right', newHoverAttachSide !== 'left');
+              if (!touchDrag) {
+                labelEl.classList.toggle('dnc3d-attach-label-out-left',  newHoverAttachSide === 'left');
+                labelEl.classList.toggle('dnc3d-attach-label-out-right', newHoverAttachSide !== 'left');
+              }
             }
             _attachTargetIconEl.classList.add('dnc3d-is-visible');
           }
