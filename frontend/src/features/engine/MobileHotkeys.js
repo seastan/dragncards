@@ -264,13 +264,17 @@ const KeyHint = ({ keys }) => (
 
 // Rows of hotkeys: tap the row to run it; the star (when favourites are
 // passed) adds it to the favourites bar.
-export const MobileHotkeyList = ({ items, onRun, favorites = null }) => {
+// favoriteId: the id an item's star toggles. The card sheet lists card hotkeys
+// to run at once, but they're starred as the armable ids the Hotkeys menu's
+// Card tab uses ("arm:card:Q"), so both places share one favourite.
+export const MobileHotkeyList = ({ items, onRun, favorites = null, favoriteId = hotkeyId }) => {
   const labelOf = useHotkeyLabel();
   return (
     <div>
       {items.map((item, index) => {
         const id = hotkeyId(item);
-        const fav = favorites?.favs.includes(id);
+        const favId = favoriteId(item);
+        const fav = favorites?.favs.includes(favId);
         return (
           <div
             key={`${id}:${index}`}  // ids can repeat: plugins bind two actions to one key
@@ -281,7 +285,7 @@ export const MobileHotkeyList = ({ items, onRun, favorites = null }) => {
             <KeyHint keys={item.key}/>
             {favorites &&
               <span
-                onClick={(e) => { e.stopPropagation(); favorites.toggle(id); }}
+                onClick={(e) => { e.stopPropagation(); favorites.toggle(favId); }}
                 style={{ flexShrink: 0, width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center", color: fav ? "#facc15" : "#6b7280", fontSize: 17 }}>
                 <FontAwesomeIcon icon={fav ? faStarSolid : faStarOutline}/>
               </span>}

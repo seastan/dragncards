@@ -31,8 +31,8 @@ const CloseCaption = ({ children }) => (
 
 // The favourites that are card hotkeys (starred in the Hotkeys menu's Card
 // tab, where they're kept as armable "arm:card:Q" ids), as this sheet's items.
-const useFavoriteCardHotkeys = (cardHotkeys) => {
-  const { favs } = useFavoriteHotkeys();
+const cardFavoriteId = (item) => `arm:${hotkeyId(item)}`;
+const useFavoriteCardHotkeys = (cardHotkeys, favs) => {
   const byId = Object.fromEntries(cardHotkeys.map(item => [hotkeyId(item), item]));
   return favs.filter(id => id.startsWith("arm:")).map(id => byId[id.slice(4)]).filter(Boolean);
 };
@@ -41,7 +41,8 @@ export const MobileMenuSheet = React.memo(() => {
   const dispatch = useDispatch();
   const dropdownMenu = useSelector(state => state?.playerUi?.dropdownMenu);
   const cardHotkeys = useCardHotkeyItems();
-  const favoriteHotkeys = useFavoriteCardHotkeys(cardHotkeys);
+  const favorites = useFavoriteHotkeys();
+  const favoriteHotkeys = useFavoriteCardHotkeys(cardHotkeys, favorites.favs);
   const runHotkey = useRunHotkey();
   const [tab, setTabState] = useState("menu");
   const setTab = (t) => { lastCardTab = t; setTabState(t); };
@@ -120,12 +121,12 @@ export const MobileMenuSheet = React.memo(() => {
         {!isCard || tab === "menu"
           ? <DropdownMenuCommon mouseX={0} mouseY={0} embedded/>
           : tab === "hotkeys"
-            ? <MobileHotkeyList items={cardHotkeys} onRun={run}/>
+            ? <MobileHotkeyList items={cardHotkeys} onRun={run} favorites={favorites} favoriteId={cardFavoriteId}/>
             : hasFavorites
-              ? <MobileHotkeyList items={favoriteHotkeys} onRun={run}/>
+              ? <MobileHotkeyList items={favoriteHotkeys} onRun={run} favorites={favorites} favoriteId={cardFavoriteId}/>
               : <div style={{ padding: "16px 14px", fontSize: 14, color: "#9ca3af", lineHeight: 1.4 }}>
-                  No favourite card hotkeys yet. Star them in the <b>Hotkeys</b> menu's <b>Card</b> tab
-                  and they'll be listed here.
+                  No favourite card hotkeys yet. Star them in the <b>All hotkeys</b> tab
+                  (or the <b>Hotkeys</b> menu's <b>Card</b> tab) and they'll be listed here.
                 </div>}
       </div>
     </div>
