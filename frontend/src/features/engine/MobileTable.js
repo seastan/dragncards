@@ -23,6 +23,7 @@ import { useRadialMenu, RadialMenuOverlay } from "./MobileRadialMenu";
 import { GestureGuideHost } from "./MobileGestureGuide";
 import { RADIAL_USES_KEY } from "./MobileHotkeys";
 import { MobileStepTracker } from "./MobileStepTracker";
+import { MobileLogToast } from "./MobileLogToast";
 import { useTokenSlider, TokenSliderOverlay } from "./MobileTokenSlider";
 import { useQuickview, MobileQuickview } from "./MobileQuickview";
 import { useHiddenPilesGeometry, hiddenPileRegions, HiddenPilesDrawer, SLIDE_MS, drawerParkedOffset } from "./MobileHiddenPiles";
@@ -820,6 +821,8 @@ export const MobileTable = React.memo(() => {
           }}>
           <MessageBox hover={chatOpen}/>
         </div>
+        {/* New log entries, briefly; not while the log itself is open. */}
+        <MobileLogToast hidden={chatOpen}/>
         <HotkeysSheet open={hotkeysOpen} onClose={() => setHotkeysOpen(false)}/>
         <MobileStepTracker open={stepsOpen}/>
         <TokenSliderOverlay slide={tokenSlider.slide} tokenDef={tokenSlider.tokenDef}/>
