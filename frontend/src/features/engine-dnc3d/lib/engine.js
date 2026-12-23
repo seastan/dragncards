@@ -4328,6 +4328,7 @@ export function createDnc3DEngine(options = {}) {
             const fromTop     = parseFloat(card.liftEl.style.top)  || 0;
             const oldRegionId = card.regionId;
             moveStackToRegion(card.stackId, destGroupId);
+            syncStackSlide(stacks[card.stackId], scaleDuration(GROW + FLIP - 2 * OVERLAP));
             // Match the backend's ordering before computing slots, so the stack
             // flies to its real slot rather than the appended end (e.g. undoing a
             // shuffle-into-deck returns the card to its original row position).
@@ -4504,6 +4505,9 @@ export function createDnc3DEngine(options = {}) {
               }
             }
           }
+          // Into (or out of) a slid-aside region: a revealed card is there at
+          // once, a flying one slides with its flight.
+          syncStackSlide(stacks[card.stackId], wasHidden ? 0 : scaleDuration(360));
           if (oldRegionId && oldRegionId !== expectedGroupId) layoutRegion(oldRegionId);
         } else if (card.regionId && card.regionId !== '_browse') {
           // The card moved into a region this client doesn't render — lift its
@@ -4720,6 +4724,21 @@ export function createDnc3DEngine(options = {}) {
     }
     el.style.translate = (x || y) ? `${x}px ${y}px` : '';
   }
+  // Gives a stack that has just changed region its new region's slide, over
+  // `ms` (the flight that carries it there): a card moving into a slid-aside
+  // region (a closed hidden-piles drawer) must end up where the region is
+  // drawn, not where it would be with the drawer open — and one leaving it
+  // slides back. Only cards on the table plane carry a slide themselves;
+  // cards in a scroll outer move with the outer (see setRegionSlideX).
+  function syncStackSlide(stack, ms = 0) {
+    stack?.cardIds.forEach(cid => {
+      const c = cards[cid];
+      if (!c?.liftEl || c.cardEl?.classList.contains('dnc3d-dragging')) return;
+      const px = (c.liftEl.parentElement === _tiltEl && c.regionId && _regionSlideX[c.regionId]) || 0;
+      slideEl(c.liftEl, px, ms);
+    });
+  }
+
   function setRegionSlideX(map = {}, ms = 0) {
     const next = { ...map };   // map may be _regionSlideX itself (init)
     const ids = new Set([...Object.keys(_regionSlideX), ...Object.keys(next)]);

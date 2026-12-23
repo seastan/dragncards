@@ -101,6 +101,9 @@ export function createLayout(state, projection, REGIONS) {
     card.liftEl.style.left = ((parseFloat(card.liftEl.style.left) || 0) - o.x) + 'px';
     card.liftEl.style.top  = ((parseFloat(card.liftEl.style.top)  || 0) - o.y) + 'px';
     target.appendChild(card.liftEl);
+    // A slide the card carried on the table plane (flying into a slid-aside
+    // region) now comes from the outer; keeping it would move the card twice.
+    if (card.liftEl.style.translate) { card.liftEl.style.translate = ''; card.liftEl._slideKey = '0,0'; }
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────────────
