@@ -1790,7 +1790,7 @@ export const getGameDefSchema = (gameDef) => {
         }
       },
       "hiddenPilesOrder": {
-        "_description_": "The order of piles in the regular table's hidden piles drawer (groups the layout doesn't put on the table). A list of groupIds, using playerN for any player's group. Within shared groups, then the on-screen player's, then the other players', listed groups come first in this order and the rest follow by name. Example: [\"sharedSetAside\", \"sharedVictory\", \"playerNSideboard\"]",
+        "_description_": "The order of piles in the hidden piles drawer, on the regular table and in the mobile UI (groups the layout doesn't put on the table). A list of groupIds, using playerN for any player's group. Within shared groups, then the on-screen player's, then the other players', listed groups come first in this order and the rest follow by name. Example: [\"sharedSetAside\", \"sharedVictory\", \"playerNSideboard\"]",
         "_type_": "array",
         "_itemSchema_": {
           "_type_": "string",
@@ -1923,7 +1923,7 @@ const getMobileLayoutSchema = (layoutSchema) => {
       },
     },
     "hiddenPiles": {
-      "_description_": "Groups kept off the mobile table and shown instead as piles in the 'hidden piles' drawer (opened from the bottom bar): cards can be dragged onto and off them, and each has browse and menu buttons. Empty groups are left out unless the entry sets showWhenEmpty, which a pile you drop onto (a discard) usually wants. A groupId containing playerN resolves to the player whose board is on screen. Example: [{\"groupId\": \"playerNDiscard\", \"showWhenEmpty\": true}, \"sharedSetAside\"]",
+      "_description_": "No longer used: the mobile hidden piles drawer now shows every group the mobile layout doesn't put on the table, like the regular table's drawer, ordered by gameDef.hiddenPilesOrder. Still accepted so existing plugins validate.",
       "_type_": "array",
       "_itemSchema_": {
         "_description_": "A groupId, or {\"groupId\": groupId, \"showWhenEmpty\": true}",

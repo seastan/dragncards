@@ -10,6 +10,8 @@ import { useGameL10n } from "./hooks/useGameL10n";
 import { useBrowseTopN } from "./hooks/useBrowseTopN";
 import { setDropdownMenu, setMouseXY, setActiveCardId } from "../store/playerUiSlice";
 import { LAYER_Z_FRAC } from "../engine-dnc3d/lib/config";
+import { formatGroupId as formatGroupIdFor } from "../engine-dnc3d/adapters/regions";
+import { usePlayerIList } from "./hooks/usePlayerIList";
 
 // The regular (desktop) table's hidden piles drawer, on the right edge.
 //
@@ -47,17 +49,29 @@ export const desktopDrawerSlideMs = SLIDE_MS;
 // playerN for any player) first, then the rest by name. (The game definition's
 // own group order can't be used: it is stored as a JSON object, whose keys the
 // database reorders.)
-export const useDrawerPiles = (showAll) => {
+// wholeBoards (the mobile table): a player-board region (groupId with playerN)
+// counts as on the table for every player, not just the on-screen one — the
+// mobile table keeps the other boards on the table, off-screen, for the board
+// swipe (MobileBoardSwipe), and a group can't be a drawer pile as well.
+export const useDrawerPiles = (showAll, { wholeBoards = false } = {}) => {
   const layout = useLayout();
   const formatGroupId = useFormatGroupId();
   const gameDef = useGameDefinition();
   const groupById = useSelector(state => state?.gameUi?.game?.groupById);
   const observingPlayerN = useSelector(state => state?.playerUi?.observingPlayerN);
   const gameL10n = useGameL10n();
+  const playerIList = usePlayerIList();
+  const numPlayers = playerIList.length;
   if (!groupById || !layout?.regions) return [];
-  const onTable = new Set(Object.values(layout.regions)
-    .filter(r => r?.visible !== false && r?.groupId)
-    .map(r => formatGroupId(r.groupId)));
+  const onTable = new Set();
+  Object.values(layout.regions)
+    .filter(r => r?.visible !== false && typeof r?.groupId === "string")
+    .forEach(r => {
+      onTable.add(formatGroupId(r.groupId));
+      if (wholeBoards && /playerN/.test(r.groupId)) {
+        playerIList.forEach(player => onTable.add(formatGroupIdFor(r.groupId, player, numPlayers)));
+      }
+    });
   const order = Array.isArray(gameDef?.hiddenPilesOrder) ? gameDef.hiddenPilesOrder : [];
   const pos = (id) => {
     const i = order.indexOf(id.replace(/^player\d+/, "playerN"));

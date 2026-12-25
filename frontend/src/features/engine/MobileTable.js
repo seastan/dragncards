@@ -35,7 +35,7 @@ import { useHiddenPilesGeometry, hiddenPileRegions, HiddenPilesDrawer, SLIDE_MS,
 //                the left half; the players on the right half, one at a time,
 //                swiped sideways to see the others
 //   table      — the mobile layout
-//   bottom bar — hidden piles (a drawer of the layout's hiddenPiles) and chat
+//   bottom bar — hidden piles (a drawer of the groups not on the table) and chat
 //
 // Sizes are in px, not dvh: dvh text on a phone is unreadably small, and touch
 // targets need a physical minimum (~44px).
@@ -685,6 +685,7 @@ export const MobileTable = React.memo(() => {
   // card, the pager turns), which comes from game actions, not the button.
   const [pilesOpen, setPilesOpen] = useState(false);
   const [pilesPage, setPilesPage] = useState(0);
+  const [pilesShowAll, setPilesShowAll] = useState(false);
   const pilesSlidIn = pilesOpen;
 
   // The drawer's piles are table regions positioned in px, so it needs the
@@ -704,7 +705,7 @@ export const MobileTable = React.memo(() => {
     return () => ro.disconnect();
   }, []);
 
-  const pilesGeometry = useHiddenPilesGeometry(true, tableSize, pilesPage);
+  const pilesGeometry = useHiddenPilesGeometry(true, tableSize, pilesPage, pilesShowAll);
   const pilesLive = pilesGeometry;
   const pileSlideX = useMemo(() => {
     if (!pilesGeometry) return null;
@@ -795,6 +796,8 @@ export const MobileTable = React.memo(() => {
               geometry={pilesGeometry}
               slidIn={pilesSlidIn}
               setPage={setPilesPage}
+              showAll={pilesShowAll}
+              setShowAll={setPilesShowAll}
               onDone={() => setPilesOpen(false)}
             />}
         />

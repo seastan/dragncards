@@ -3,14 +3,15 @@ import { useDispatch, useSelector } from "react-redux";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBars, faEye, faChevronUp, faChevronDown } from "@fortawesome/free-solid-svg-icons";
 import { useLayout } from "./hooks/useLayout";
+import { useDrawerPiles } from "./DesktopHiddenPiles";
 import { useGameDefinition } from "./hooks/useGameDefinition";
-import { useFormatGroupId } from "./hooks/useFormatGroupId";
 import { useGameL10n } from "./hooks/useGameL10n";
 import { useBrowseTopN } from "./hooks/useBrowseTopN";
 import { setDropdownMenu } from "../store/playerUiSlice";
 import { LAYER_Z_FRAC, perspectivePx } from "../engine-dnc3d/lib/config";
 
-// The mobile layout's hidden piles drawer (gameDef.mobileLayout.hiddenPiles).
+// The mobile table's hidden piles drawer: every group the mobile layout doesn't
+// put on the table, as in the regular table's drawer (DesktopHiddenPiles).
 //
 // The piles are real table regions while the drawer is open — not pictures of
 // piles — so cards drag onto and off them like any other region. Each row is a
@@ -26,39 +27,32 @@ import { LAYER_Z_FRAC, perspectivePx } from "../engine-dnc3d/lib/config";
 // lifted higher still, so it passes over the drawer rather than under it.
 //
 // Regions can't sit in a scrolling box, so more than ROWS_PER_PAGE piles page
-// with the arrows. Empty piles are left out, except entries marked
-// showWhenEmpty: something has to be there to drop the first card onto.
+// with the arrows. Empty piles are left out until "Show all", which lists
+// them too — something has to be there to drop a first card onto.
 
 const ROWS_PER_PAGE = 4;
 const MARGIN = 8;            // px between the drawer and the table's bottom edge
 const PAGER_H = 36;
+const TOGGLE_H = 36;         // the "Show all" / "Hide empty" strip at the bottom
 export const DRAWER_BG = "rgb(24,24,30)";
 const LAYER = 2;             // above the table's own regions
 export const SLIDE_MS = 200;
 
-const normalizeEntry = (entry) => (typeof entry === "string" ? { groupId: entry } : entry || {});
-
-// Which piles go in the drawer, in order: [{groupId, count}].
-export const useHiddenPileList = () => {
-  const layout = useLayout();
-  const formatGroupId = useFormatGroupId();
-  const groupById = useSelector(state => state?.gameUi?.game?.groupById);
-  return (layout?.hiddenPiles || [])
-    .map(normalizeEntry)
-    .map(e => ({ ...e, groupId: formatGroupId(e.groupId) }))
-    .filter(e => groupById?.[e.groupId])
-    .map(e => ({ ...e, count: groupById[e.groupId].stackIds?.length || 0 }))
-    .filter(e => e.count > 0 || e.showWhenEmpty);
-};
+// Which piles go in the drawer, in order: [{groupId, count}]. The same piles
+// as the regular table's drawer (DesktopHiddenPiles' useDrawerPiles): every
+// group the layout doesn't put on the table — those with cards, or all of
+// them with "Show all".
+export const useHiddenPileList = (showAll) => useDrawerPiles(showAll, { wholeBoards: true });
 
 // Pixel geometry of the drawer and the regions for the piles on this page.
 // tableSize is the measured size of the table area (the 3D stage); region
 // positions are fractions of it, as layout regions are.
-export const useHiddenPilesGeometry = (enabled, tableSize, page) => {
+export const useHiddenPilesGeometry = (enabled, tableSize, page, showAll = false) => {
   const layout = useLayout();
   const gameDef = useGameDefinition();
   const zoom = useSelector(state => (state?.playerUi?.userSettings?.zoomPercent ?? 100) / 100);
-  const piles = useHiddenPileList();
+  const piles = useHiddenPileList(showAll);
+  const totalAll = useHiddenPileList(true).length;
   if (!enabled || !tableSize?.w || !tableSize?.h) return null;
 
   // Same card size the 3D table uses for the mobile layout (Dnc3DTable's
@@ -72,14 +66,17 @@ export const useHiddenPilesGeometry = (enabled, tableSize, page) => {
   const rowH = Math.round(cardH + 14);
   const width = Math.max(Math.round(tableSize.w / 3), cellW + 64);
 
-  const fit = Math.max(1, Math.floor((tableSize.h - 2 * MARGIN - PAGER_H) / rowH));
+  // The toggle shows when there's something to toggle.
+  const toggle = showAll || totalAll > piles.length;
+  const toggleH = toggle ? TOGGLE_H : 0;
+  const fit = Math.max(1, Math.floor((tableSize.h - 2 * MARGIN - PAGER_H - toggleH) / rowH));
   const rowsPerPage = Math.min(ROWS_PER_PAGE, fit);
   const pageCount = Math.max(1, Math.ceil(piles.length / rowsPerPage));
   const p = Math.min(page, pageCount - 1);
   const shown = piles.slice(p * rowsPerPage, (p + 1) * rowsPerPage);
   const paged = pageCount > 1;
 
-  const height = (shown.length ? shown.length * rowH : 48) + (paged ? PAGER_H : 0);
+  const height = (shown.length ? shown.length * rowH : 48) + (paged ? PAGER_H : 0) + toggleH;
 
   // Depth of the raised pile regions (engine: layerZPx(cardH) * layerIndex).
   // At that depth the perspective (centred on the table) magnifies everything
@@ -111,7 +108,7 @@ export const useHiddenPilesGeometry = (enabled, tableSize, page) => {
     };
   });
 
-  return { rows, top, width, height, cellW, rowH, page: p, pageCount, paged, layerZ };
+  return { rows, top, width, height, cellW, rowH, page: p, pageCount, paged, layerZ, toggle, totalAll };
 };
 
 // How far the drawer (panel and piles) is slid off the left edge while closed:
@@ -186,7 +183,7 @@ const PileInfo = ({ row, geometry, onDone }) => {
 // The drawer panel, rendered in the table's 3D space (Dnc3DTable tiltOverlay).
 // `slidIn` drives the slide from the screen's left edge. It stays mounted while
 // closed, parked off-screen with its piles (see MobileTable).
-export const HiddenPilesDrawer = ({ geometry, slidIn, setPage, onDone }) => {
+export const HiddenPilesDrawer = ({ geometry, slidIn, setPage, onDone, showAll, setShowAll }) => {
   const ref = useRef(null);
   const mounted = !!geometry;
 
@@ -265,8 +262,28 @@ export const HiddenPilesDrawer = ({ geometry, slidIn, setPage, onDone }) => {
         </div>
       }
       {geometry.rows.length === 0
-        ? <div style={{ padding: 12, fontSize: 12, color: "rgba(255,255,255,0.6)" }}>No hidden piles have cards.</div>
+        ? <div style={{ padding: 12, fontSize: 12, color: "rgba(255,255,255,0.6)" }}>Every pile with cards is on the table.</div>
         : geometry.rows.map(row => <PileInfo key={row.groupId} row={row} geometry={geometry} onDone={onDone}/>)}
+      {geometry.toggle &&
+        <div style={{
+          position: "absolute",
+          left: 0,
+          bottom: 0,
+          width: "100%",
+          height: TOGGLE_H,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          borderTop: "1px solid rgba(255,255,255,0.08)",
+        }}>
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); setShowAll(!showAll); setPage(0); }}
+            style={{ borderRadius: 6, padding: "4px 10px", fontSize: 12, background: "rgba(255,255,255,0.1)",
+              color: "rgba(255,255,255,0.85)", touchAction: "manipulation", WebkitTapHighlightColor: "transparent" }}>
+            {showAll ? "Hide empty" : `Show all (${geometry.totalAll})`}
+          </button>
+        </div>}
     </div>
   );
 };
