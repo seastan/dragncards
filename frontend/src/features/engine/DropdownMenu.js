@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { DropdownMenuCommon } from "./DropdownMenuCommon";
 import { MobileMenuSheet } from "./MobileMenuSheet";
+import { MobilePileChoice } from "./MobilePileChoice";
 import { useMobileUIActive } from "./hooks/useMobileUI";
 
 import "../../css/custom-dropdown.css";
@@ -31,6 +32,7 @@ export const DropdownMenu = React.memo(({}) => {
   if (touchAction) return null;
   // Mobile UI: a full-screen sheet instead of a menu floating at the pointer.
   // It doesn't need a pointer position, so it skips the mouseXY gate.
+  if (mobileUIActive && dropdownMenu.type === "pileChoice") return <MobilePileChoice dropdownMenu={dropdownMenu}/>;
   if (mobileUIActive) return <MobileMenuSheet/>;
   if (!mouseXY) return null;
   if (isNull) return null;
