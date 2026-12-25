@@ -1,7 +1,7 @@
 import React from "react";
 import { faArrowUp, faArrowDown, faRandom, faChevronRight, faCheck, faExternalLinkAlt } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { DropdownItem, GoBack } from "./DropdownMenuHelpers";
+import { ALL_GROUPS_MENU, AllGroupsMenu, DropdownItem, GoBack, ListAllGroupsItem, clampMenuTop, getAllGroupsDestId } from "./DropdownMenuHelpers";
 import "../../css/custom-dropdown.css";
 import { useDispatch, useSelector } from "react-redux";
 import { useGameDefinition } from "./hooks/useGameDefinition";
@@ -90,11 +90,11 @@ export const DropdownMenuCard = React.memo(({
     }
   }
   
-  const DropdownMoveTo = (destGroupId, handleDropdownClick) => {
-    const label = gameL10n(gameDef?.groups?.[destGroupId]?.label);
+  const DropdownMoveTo = (destGroupId, handleDropdownClick, backMenu = "moveTo") => {
+    const label = gameL10n(gameDef?.groups?.[destGroupId]?.label) || destGroupId;
     return (
       <div className="menu">
-        <GoBack goToMenu="moveTo" clickCallback={handleDropdownClick}/>
+        <GoBack goToMenu={backMenu} clickCallback={handleDropdownClick}/>
         <DropdownItem
           leftIcon={<FontAwesomeIcon icon={faArrowUp}/>}
           action={dragnActionLists.moveCardToTop(menuCardId, destGroupId, label)}
@@ -137,7 +137,8 @@ export const DropdownMenuCard = React.memo(({
   const windowHeight = window.innerHeight;
   const left = mouseX < (window.innerWidth/2)  ? mouseX + windowHeight * 0.01 : mouseX - windowHeight * 0.36;
   const rawTop = mouseY < (window.innerHeight/2) ? mouseY - windowHeight * 0.1 : mouseY - windowHeight * 0.35;
-  const top = Math.min(rawTop, window.innerHeight - (menuHeight || 0) - 8);
+  const top = clampMenuTop(Math.min(rawTop, window.innerHeight - (menuHeight || 0) - 8), activeMenu);
+  const allGroupsDestId = getAllGroupsDestId(activeMenu);
 
   return (
     <div 
@@ -250,7 +251,11 @@ export const DropdownMenuCard = React.memo(({
               </DropdownItem>
             )
           })}
+          <ListAllGroupsItem clickCallback={handleDropdownClick}/>
         </div>}
+
+        {activeMenu === ALL_GROUPS_MENU && <AllGroupsMenu clickCallback={handleDropdownClick}/>}
+        {allGroupsDestId && DropdownMoveTo(allGroupsDestId, handleDropdownClick, ALL_GROUPS_MENU)}
         
         {activeMenu === "showTo" &&
         <div className="menu">

@@ -1034,6 +1034,15 @@ export const siteL10n = {
     "German": "Bewege zu",
     "Chinese": "移动到"
   },
+  "listAllGroups": {
+    "English": "List all groups",
+    "French": "Lister tous les groupes",
+    "Spanish": "Listar todos los grupos",
+    "Portuguese": "Listar todos os grupos",
+    "Italian": "Elenca tutti i gruppi",
+    "German": "Alle Gruppen auflisten",
+    "Chinese": "列出所有组"
+  },
   "toggleTriggers": {
     "English": "Toggle Triggers",
     "French": "Basculer les déclencheurs",
