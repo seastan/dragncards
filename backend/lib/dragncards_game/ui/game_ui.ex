@@ -541,6 +541,13 @@ defmodule DragnCardsGame.GameUI do
 
       update_pathstrings = cardleave_pathstrings ++ position_pathstrings ++ peeking_pathstrings ++ cardenter_pathstrings ++ token_pathstrings
 
+      # Like SET, only paths whose value the move actually changed trigger
+      # rules (moving deck -> discard leaves inPlay false, for example).
+      update_pathstrings = Enum.filter(update_pathstrings, fn pathstring ->
+        path = AutomationRules.split_path_string(pathstring)
+        get_in(game_old, path) !== get_in(game, path)
+      end)
+
       game = if is_map(game["ruleMap"]) and game["automationEnabled"] == true do
         AutomationRules.apply_automation_rules_for_update_pathstrings(game, game_old, update_pathstrings, ["cardById", card_id], ["apply_automation_rules_for_update_pathstrings:#{card_name}" | trace])
       else
