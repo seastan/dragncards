@@ -105,6 +105,12 @@
   .menu {
     width: 100%;
   }
+
+  .menu-scroll {
+    max-height: 40dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
   
   .menu-title {
     height: 4dvh;

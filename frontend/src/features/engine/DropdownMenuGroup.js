@@ -1,7 +1,7 @@
 import React from "react";
 import { faArrowUp, faArrowDown, faRandom, faChevronRight, faCheck } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { DropdownItem, GoBack } from "./DropdownMenuHelpers";
+import { ALL_GROUPS_MENU, AllGroupsMenu, DropdownItem, GoBack, ListAllGroupsItem, clampMenuTop, getAllGroupsDestId } from "./DropdownMenuHelpers";
 import "../../css/custom-dropdown.css";
 import { useDispatch, useSelector, shallowEqual } from "react-redux";
 import { useGameDefinition } from "./hooks/useGameDefinition";
@@ -13,10 +13,10 @@ import { useSiteL10n } from "../../hooks/useSiteL10n";
 import { useGameL10n } from "./hooks/useGameL10n";
 import { Z_INDEX } from "./functions/common";
 
-const DropdownMoveTo = ({ destGroupId, origGroupId, numStacks, handleDropdownClick, siteL10n }) => {
+const DropdownMoveTo = ({ destGroupId, origGroupId, numStacks, handleDropdownClick, siteL10n, backMenu = "moveTo" }) => {
   return (
     <div className="menu">
-      <GoBack goToMenu="moveTo" clickCallback={handleDropdownClick}/>
+      <GoBack goToMenu={backMenu} clickCallback={handleDropdownClick}/>
       <DropdownItem
         leftIcon={<FontAwesomeIcon icon={faArrowUp}/>}
         action={dragnActionLists.moveAllStacksTo(origGroupId, destGroupId, numStacks, "top")}
@@ -74,7 +74,8 @@ export const DropdownMenuGroup = React.memo(({
   const windowHeight = window.innerHeight;
   const left = mouseX < (window.innerWidth/2)  ? mouseX + windowHeight * 0.01 : mouseX - windowHeight * 0.36;
   const rawTop = mouseY < (window.innerHeight/2) ? mouseY - windowHeight * 0.1 : mouseY - windowHeight * 0.5;
-  const top = Math.min(rawTop, window.innerHeight - (menuHeight || 0) - 8);
+  const top = clampMenuTop(Math.min(rawTop, window.innerHeight - (menuHeight || 0) - 8), activeMenu);
+  const allGroupsDestId = getAllGroupsDestId(activeMenu);
 
   const actionListShuffle = [
     ["SHUFFLE_GROUP", menuGroup.id],
@@ -182,8 +183,19 @@ export const DropdownMenuGroup = React.memo(({
                 </DropdownItem>
               )
             })}
+            <ListAllGroupsItem clickCallback={handleDropdownClick}/>
         </div>
         }
+        {activeMenu === ALL_GROUPS_MENU && <AllGroupsMenu clickCallback={handleDropdownClick}/>}
+        {allGroupsDestId &&
+        <DropdownMoveTo
+          destGroupId={allGroupsDestId}
+          origGroupId={menuGroup.id}
+          numStacks={numStacks}
+          handleDropdownClick={handleDropdownClick}
+          siteL10n={siteL10n}
+          backMenu={ALL_GROUPS_MENU}
+        />}
         {activeMenu === "setVisibility" &&
           <div className="menu">
             <GoBack goToMenu="main" clickCallback={handleDropdownClick}/>
