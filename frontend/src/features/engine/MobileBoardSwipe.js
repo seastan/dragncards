@@ -177,7 +177,7 @@ export const useBoardSwipe = ({ tableRef, layoutRegions, tableWidth }) => {
 
 // Each zone is an arc: a half-ellipse along the edge, nothing at the top and
 // bottom of the table and EDGE_PX deep in the middle.
-const EDGE_PX = 36;
+const EDGE_PX = 18;
 const DWELL_MS = 600;
 
 export const useDragEdgeSwitch = ({ tableRef, goTo, next, prev, numPlayers }) => {
