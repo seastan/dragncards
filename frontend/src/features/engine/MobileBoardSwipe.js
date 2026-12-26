@@ -238,9 +238,8 @@ const playerName = (playerInfo, p) => playerInfo?.[p]?.alias || `Player ${String
 
 export const DragEdgeOverlay = ({ drag, next, prev }) => {
   const playerInfo = useSelector(state => state?.gameUi?.playerInfo);
-  // DEBUG (for now): the zones show all the time, bright red, so it's clear
-  // where to hold a card; brighter while a card is dragged, solid while held.
-  if (!next) return null;
+  // Only while a card is picked up; brighter while it's held in a zone.
+  if (!drag || !next) return null;
   const bar = (side, player) => {
     const active = !!drag && drag.side === side;
     const edge = side === "prev" ? "left" : "right";
@@ -251,8 +250,8 @@ export const DragEdgeOverlay = ({ drag, next, prev }) => {
         <div style={{
           position: "absolute", top: 0, bottom: 0, [edge]: -EDGE_PX, width: 2 * EDGE_PX,
           borderRadius: "50%", overflow: "hidden",
-          background: "rgb(255,0,0)",
-          opacity: active ? 1 : drag ? 0.6 : 0.3,
+          background: "rgb(100,116,139)",
+          opacity: active ? 0.95 : 0.55,
         }}>
           {active &&
             <div key={drag.n} style={{
