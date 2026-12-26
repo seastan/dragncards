@@ -175,9 +175,9 @@ export const useBoardSwipe = ({ tableRef, layoutRegions, tableWidth }) => {
 // there. Held longer, it keeps going round. A bar at each edge shows where to
 // hold and whose board it brings, filling up while the card is held there.
 
-const EDGE_PX = 20;     // the strip along each edge
-const BULGE_PX = 26;    // how far its middle bulges out past the strip
-const BULGE_H = 150;    // and over what height
+// Each zone is an arc: a half-ellipse along the edge, nothing at the top and
+// bottom of the table and EDGE_PX deep in the middle.
+const EDGE_PX = 36;
 const DWELL_MS = 600;
 
 export const useDragEdgeSwitch = ({ tableRef, goTo, next, prev, numPlayers }) => {
@@ -226,13 +226,11 @@ export const useDragEdgeSwitch = ({ tableRef, goTo, next, prev, numPlayers }) =>
   return { drag, onDragMove, onDragEnd };
 };
 
-// dx: distance in from the edge. The strip, or the half-ellipse bulging out
-// of its middle.
+// dx: distance in from the edge. Inside the half-ellipse.
 const inEdgeZone = (dx, y, rect) => {
   if (dx < 0) return false;
-  if (dx < EDGE_PX) return true;
-  const ex = (dx - EDGE_PX) / BULGE_PX;
-  const ey = (y - (rect.top + rect.height / 2)) / (BULGE_H / 2);
+  const ex = dx / EDGE_PX;
+  const ey = (y - (rect.top + rect.height / 2)) / (rect.height / 2);
   return ex * ex + ey * ey <= 1;
 };
 
@@ -248,27 +246,27 @@ export const DragEdgeOverlay = ({ drag, next, prev }) => {
     const edge = side === "prev" ? "left" : "right";
     return (
       <React.Fragment key={side}>
-        {/* The shape: a strip and an ellipse centred on its inner edge, both
-            solid, faded together (no darker overlap). */}
-        <div style={{ position: "absolute", top: 0, bottom: 0, [edge]: 0, width: EDGE_PX + BULGE_PX,
-          opacity: active ? 1 : drag ? 0.6 : 0.3 }}>
-          <div style={{ position: "absolute", top: 0, bottom: 0, [edge]: 0, width: EDGE_PX, background: "rgb(255,0,0)", overflow: "hidden" }}>
-            {active &&
-              <div key={drag.n} style={{
-                position: "absolute", left: 0, right: 0, bottom: 0,
-                background: "rgba(255,255,255,0.6)",
-                animation: `mobile-edge-fill ${DWELL_MS}ms linear forwards`,
-              }}/>}
-          </div>
-          <div style={{ position: "absolute", top: "50%", [edge]: EDGE_PX - BULGE_PX, width: 2 * BULGE_PX, height: BULGE_H,
-            marginTop: -BULGE_H / 2, borderRadius: "50%", background: "rgb(255,0,0)" }}/>
+        {/* An ellipse the table's height, centred on the edge: the half on the
+            table is the arc. */}
+        <div style={{
+          position: "absolute", top: 0, bottom: 0, [edge]: -EDGE_PX, width: 2 * EDGE_PX,
+          borderRadius: "50%", overflow: "hidden",
+          background: "rgb(255,0,0)",
+          opacity: active ? 1 : drag ? 0.6 : 0.3,
+        }}>
+          {active &&
+            <div key={drag.n} style={{
+              position: "absolute", left: 0, right: 0, bottom: 0,
+              background: "rgba(255,255,255,0.6)",
+              animation: `mobile-edge-fill ${DWELL_MS}ms linear forwards`,
+            }}/>}
         </div>
         <span style={{
           position: "absolute",
           top: "50%",
           [edge]: 0,
-          width: EDGE_PX + BULGE_PX,
-          maxHeight: BULGE_H - 16,
+          width: EDGE_PX,
+          maxHeight: "40%",
           transform: `translateY(-50%)${side === "prev" ? " rotate(180deg)" : ""}`,
           display: "flex",
           alignItems: "center",
@@ -288,7 +286,7 @@ export const DragEdgeOverlay = ({ drag, next, prev }) => {
     );
   };
   return (
-    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 4500 }}>
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 4500, overflow: "hidden" }}>
       <style>{"@keyframes mobile-edge-fill { from { height: 0; } to { height: 100%; } }"}</style>
       {bar("prev", prev)}
       {bar("next", next)}
