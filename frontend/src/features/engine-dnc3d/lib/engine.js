@@ -108,6 +108,11 @@ export function createDnc3DEngine(options = {}) {
   const onCardHoverEnd      = options.onCardHoverEnd      || null;
   const onCardHoverTopBottom = options.onCardHoverTopBottom || null;
   const onDragStart    = options.onDragStart    || null;
+  // onDragMove(clientX, clientY) while a card is being dragged, onDragEnd() when
+  // it's let go (the mobile table watches for a card held at the screen edge,
+  // to bring in another player's board).
+  const onDragMove     = options.onDragMove     || null;
+  const onDragEnd      = options.onDragEnd      || null;
   const onGroupBrowse  = options.onGroupBrowse  || null;
   const onGroupMenu    = options.onGroupMenu    || null;
   const getCardName    = options.getCardName    || null;
@@ -156,7 +161,7 @@ export function createDnc3DEngine(options = {}) {
   const {
     initLayout, regionPx, layoutFan, layoutRow, layoutPile, pileSlot, fanMinSpacingFrac,
     placeCardAt, layoutRegion, setAfterLayoutHook, setScrollOuter, setIndicatorEl, applyTokenHostRotation,
-    findRegionAtPoint, insertStackAtIndex, moveCardToTilt, moveCardFromTilt, moveStackToTilt,
+    insertStackAtIndex, moveCardToTilt, moveCardFromTilt, moveStackToTilt,
     animateCardTo, animateCardArc, tiltSpacePosOf, stackCardOffsets, stackBaseCardIds, stackPositionsAtAnchor,
     showInsertionIndicator, hideInsertionIndicator, clearScrollOuters,
     rowTotalExtent, gridTotalExtent,
@@ -293,12 +298,38 @@ export function createDnc3DEngine(options = {}) {
   // on-screen outline actually covers the point, and re-project the point onto
   // that region's elevated plane so callers get coordinates in its own space.
   // Returns { region, cx, cy } where cx/cy are tilt-space px on region's plane.
+  // findRegionAtPoint, with each region where it's drawn: a region slid aside
+  // (setRegionSlideX — the mobile table's parked boards, a closed drawer) is
+  // hit where it is, not where its geometry says. Without this, boards parked
+  // off-screen with the same geometry as the one on screen would compete for
+  // every drop.
+  // baseOnly: table-plane (layer 0) regions only — raised ones are found by
+  // their on-screen box instead (hoverRegionAt), and a raised region's
+  // geometry covering the point mustn't hide the table region under it.
+  function findRegionAtPointSlid(pctX, pctY, baseOnly = false) {
+    const tw = parseFloat(_tiltEl?.style.width)  || 1;
+    const th = parseFloat(_tiltEl?.style.height) || 1;
+    let bestId = null, bestLayer = -1;
+    for (const [id, r] of Object.entries(REGIONS)) {
+      if (baseOnly && (r.layerIndex || 0) > 0) continue;
+      const s = _regionSlideX[id];
+      const sx = (typeof s === 'object' && s ? (s.x || 0) : (s || 0)) / tw * 100;
+      const sy = (typeof s === 'object' && s ? (s.y || 0) : 0) / th * 100;
+      const left = r.left + sx, top = r.top + sy;
+      if (pctX >= left && pctX <= left + r.width && pctY >= top && pctY <= top + r.height) {
+        const layer = r.layerIndex || 0;
+        if (layer > bestLayer) { bestLayer = layer; bestId = id; }
+      }
+    }
+    return bestId;
+  }
+
   function hoverRegionAt(clientX, clientY) {
     if (!_tiltEl) return { region: null, cx: 0, cy: 0 };
     const tw = parseFloat(_tiltEl.style.width);
     const th = parseFloat(_tiltEl.style.height);
     const tp0 = screenToTableAtZ(clientX, clientY, 0, _tiltEl, _currentDeg);
-    let region = findRegionAtPoint(tp0.x / tw * 100, tp0.y / th * 100);
+    let region = findRegionAtPointSlid(tp0.x / tw * 100, tp0.y / th * 100, true);
     // The Z=0 projection only identifies regions ON the table plane. A raised
     // region appears shifted on screen, so this point's Z=0 projection can
     // fall in a raised neighbour (two drawer piles stacked one above the
@@ -1653,6 +1684,7 @@ export function createDnc3DEngine(options = {}) {
       }
 
       if (!isDragging) return;
+      if (onDragMove) onDragMove(e.clientX, e.clientY);
 
       if (onCardFling) {
         const now = performance.now();
@@ -1911,7 +1943,7 @@ export function createDnc3DEngine(options = {}) {
       {
         let newAutoScrollDir    = 0;
         let newAutoScrollRegion = null;
-        const hoverRegionForScroll = findRegionAtPoint(cx / tw * 100, cy / th * 100);
+        const hoverRegionForScroll = findRegionAtPointSlid(cx / tw * 100, cy / th * 100);
         if (hoverRegionForScroll && REGIONS[hoverRegionForScroll].type === 'row') {
           const rp         = regionPx(hoverRegionForScroll);
           const vert       = REGIONS[hoverRegionForScroll].direction === 'vertical';
@@ -2042,6 +2074,7 @@ export function createDnc3DEngine(options = {}) {
         setTimeout(() => window.removeEventListener('click', blockClick, true), 400);
         return;
       }
+      if (isDragging && onDragEnd) onDragEnd();
       dragTiltAngle = 0;
       dragStackCards.forEach(c => {
         c.cardEl.classList.remove('dnc3d-dragging');
@@ -2695,6 +2728,11 @@ export function createDnc3DEngine(options = {}) {
         }
       }
 
+      // Wherever the stack ended up — dropped in a region, or back home — it
+      // takes that region's slide: the board it came from may have slid away
+      // during the drag (the mobile board switch), and a card flying home to a
+      // parked region must go off-screen with it.
+      if (dragStack) syncStackSlide(dragStack, scaleDuration(250));
       isDragging      = false;
       _isDragging     = false;
       dragStack       = null;

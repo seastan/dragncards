@@ -1,37 +1,36 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { unstable_batchedUpdates } from "react-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { setObservingPlayerN } from "../store/playerUiSlice";
+import { setMobileBoardPlayerN } from "../store/playerUiSlice";
 import { usePlayerIList } from "./hooks/usePlayerIList";
 import { formatGroupId } from "../engine-dnc3d/adapters/regions";
 
 // Switching between players' boards in the mobile UI, with a slide.
 //
 // A player's "board" is the layout's regions whose groupId contains playerN —
-// not the shared regions, and not perspective:"self" ones like your hand
-// (those are already resolved to your own seat).
+// not the shared regions, and not perspective:"self" ones (those are already
+// resolved to your own seat).
 //
-// The neighbouring players' boards are on the table all the time, as extra
-// regions parked one table-width off to either side: the next player's to the
-// right, the previous player's to the left (with two players, the one other
-// board parks on whichever side the slide is heading). goTo(player) slides the
-// on-screen board out and the neighbour in together; once the slide is done,
-// observingPlayerN switches to the new player. That rebuilds the table, but
-// every board is already where the rebuilt table puts it, so the switch is
-// invisible. A player who isn't a neighbour (4+ players, jumping two seats)
-// switches without the slide.
+// EVERY player's board is on the table all the time: the board regions are
+// resolved once per player (player1Play1, player2Play1, ...) and the boards
+// that aren't on screen are parked one table-width off to the left or right
+// (Dnc3DTable's regionSlideX). Switching boards only slides them — the region
+// set never changes, so the table is never rebuilt for it. That is what lets a
+// card being dragged survive a switch, to be dropped on another player's board
+// (hold it at the screen's edge: MobileTable's edge switch).
 //
-// What triggers it: a player's *Look* button in the top bar's player panel
-// (MobileTable's PlayerCarousel; swiping the panel shows their stats and hand),
-// or a two-finger swipe across the table: fingers moving left bring in the next
-// player's board, right the previous one's. A one-finger press on the table is
-// the radial menu's, which a second finger cancels (MobileRadialMenu).
+// The board on screen is playerUi.mobileBoardPlayerN (null: your own seat). It
+// is NOT observingPlayerN, which stays your own seat: that decides what you see
+// of cards (peeking, per-player rotation), and looking at another player's
+// board mustn't show you their hand.
 //
-// The movement is Dnc3DTable's regionSlideX. Regions are keyed by groupId, so
-// a neighbour board's regions (e.g. player2Play1) are the very regions that
-// player's board uses once it is the one on screen.
+// What triggers a switch: swiping the top bar's player panel
+// (MobileTable's PlayerCarousel), a two-finger swipe across the table (fingers
+// moving left bring in the next player's board, right the previous one's), or
+// a dragged card held at the table's edge.
 
 const SLIDE_MS = 240;
+const SETTLE_MS = 40;   // between parking the incoming board and sliding it in
 const TWO_FINGER_MIN_PX = 50;
 
 const neighbours = (list, obs) => {
@@ -40,67 +39,79 @@ const neighbours = (list, obs) => {
   return { next: list[(i + 1) % n], prev: list[(i - 1 + n) % n] };
 };
 
+export const isBoardRegion = (r) => typeof r?.groupId === "string" && /playerN/.test(r.groupId);
+
 export const useBoardSwipe = ({ tableRef, layoutRegions, tableWidth }) => {
   const dispatch = useDispatch();
   const playerIList = usePlayerIList();
   const numPlayers = playerIList.length;
+  const playerN = useSelector(state => state?.playerUi?.playerN);
   const observingPlayerN = useSelector(state => state?.playerUi?.observingPlayerN);
-  // px: how far the on-screen board is moved; ms: animate the change over ms
-  // (0 = jump), null = idle.
-  const [slide, setSlide] = useState({ px: 0, ms: null });
-  const busy = useRef(false);
+  const boardPlayerN = useSelector(state => state?.playerUi?.mobileBoardPlayerN);
+  const ownSeat = playerN || observingPlayerN || playerIList[0];
+  const viewed = (boardPlayerN && playerIList.includes(boardPlayerN)) ? boardPlayerN : ownSeat;
 
-  const boardRegions = useMemo(
-    () => Object.entries(layoutRegions || {})
-      .filter(([, r]) => typeof r?.groupId === "string" && /playerN/.test(r.groupId) && r.visible !== false),
+  // The board regions, once per player, keyed apart and with concrete groupIds.
+  const boardEntries = useMemo(
+    () => Object.entries(layoutRegions || {}).filter(([, r]) => isBoardRegion(r)),
     [layoutRegions]
   );
-  const forPlayer = (player) => boardRegions.map(([key, r]) => [key, formatGroupId(r.groupId, player, numPlayers), r]);
-
-  const { next, prev } = numPlayers > 1 ? neighbours(playerIList, observingPlayerN) : {};
-  const neighbourPlayers = numPlayers > 1 ? [...new Set([next, prev])].filter(p => p && p !== observingPlayerN) : [];
-
-  // Extra regions for the neighbouring boards. Same geometry as the on-screen
-  // board; the slide map keeps them off-screen until a slide brings one in.
-  const ghostRegions = useMemo(() => {
+  const playersKey = playerIList.join(",");
+  const groupIdsByPlayer = useMemo(() => {
+    const out = {};
+    playerIList.forEach(p => { out[p] = boardEntries.map(([, r]) => formatGroupId(r.groupId, p, numPlayers)); });
+    return out;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boardEntries, playersKey]);
+  const boardRegions = useMemo(() => {
     const regions = {};
-    neighbourPlayers.forEach(player => {
-      forPlayer(player).forEach(([key, groupId, r]) => {
-        regions[`_board_${player}_${key}`] = { ...r, groupId };
+    playerIList.forEach(p => {
+      boardEntries.forEach(([key, r]) => {
+        regions[`_board_${p}_${key}`] = { ...r, groupId: formatGroupId(r.groupId, p, numPlayers) };
       });
     });
     return regions;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [boardRegions, observingPlayerN, numPlayers]);
+  }, [boardEntries, playersKey]);
 
+  const { next, prev } = numPlayers > 1 ? neighbours(playerIList, viewed) : {};
   const W = tableWidth || window.innerWidth;
 
-  const goTo = (target) => {
-    if (busy.current || !target || target === observingPlayerN) return;
-    if (target !== next && target !== prev) {
-      dispatch(setObservingPlayerN(target));
-      return;
-    }
-    // The next player's board is parked on the right, so going to them the
-    // boards move left; the previous player's is on the left. (Wrapping from
-    // the last seat to the first is still "next".) With two players the other
-    // board is both, and parks on the side the slide heads away from; go by
-    // seat order then.
-    const leftward = next !== prev
-      ? target === next
-      : playerIList.indexOf(target) > playerIList.indexOf(observingPlayerN);
+  // Which side each parked board waits on (+1 right, -1 left). The board on
+  // screen is at 0. During a switch, `trans` overrides the two boards moving.
+  const sides = useRef({});
+  const [trans, setTrans] = useState(null);   // { offsets: { player: px }, ms }
+  const busy = useRef(false);
+
+  // fromRight (optional): which side the board comes in from, when the gesture
+  // says (a swipe's direction, the edge a card is held at).
+  const goTo = (target, fromRightHint) => {
+    if (busy.current || !target || target === viewed || !playerIList.includes(target)) return;
+    // The next player's board comes in from the right (the boards move left),
+    // the previous player's from the left. With two players the other board is
+    // both; and for a player further round (4+ players), go by seat order.
+    const fromRight = typeof fromRightHint === "boolean" ? fromRightHint
+      : target === next && target !== prev ? true
+      : target === prev && target !== next ? false
+      : playerIList.indexOf(target) > playerIList.indexOf(viewed);
+    const dir = fromRight ? 1 : -1;
+    const from = viewed;
     busy.current = true;
-    setSlide({ px: leftward ? -W : W, ms: SLIDE_MS });
+    sides.current[target] = dir;
+    // Park the incoming board on the side it comes from (no animation), then,
+    // once that has been drawn, slide both boards over together.
+    setTrans({ offsets: { [from]: 0, [target]: dir * W }, ms: 0 });
     setTimeout(() => {
-      // The player switch and the offset reset in ONE render: this app renders
-      // the React 17 way, which doesn't batch updates made in a timeout, and
-      // unbatched the rebuilt table would slide the new board in a second time.
-      unstable_batchedUpdates(() => {
-        dispatch(setObservingPlayerN(target));
-        setSlide({ px: 0, ms: 0 });
-      });
-      setTimeout(() => { setSlide({ px: 0, ms: null }); busy.current = false; }, 50);
-    }, SLIDE_MS + 20);
+      setTrans({ offsets: { [from]: -dir * W, [target]: 0 }, ms: SLIDE_MS });
+      setTimeout(() => {
+        sides.current[from] = -dir;
+        unstable_batchedUpdates(() => {
+          dispatch(setMobileBoardPlayerN(target === ownSeat ? null : target));
+          setTrans(null);
+        });
+        busy.current = false;
+      }, SLIDE_MS + 20);
+    }, SETTLE_MS);
   };
 
   // Two-finger swipe. Tracked from the moment two fingers are down to the
@@ -130,7 +141,7 @@ export const useBoardSwipe = ({ tableRef, layoutRegions, tableWidth }) => {
       const block = (ce) => { ce.stopPropagation(); window.removeEventListener("click", block, true); };
       window.addEventListener("click", block, true);
       setTimeout(() => window.removeEventListener("click", block, true), 400);
-      go(dx < 0 ? n : pr);
+      go(dx < 0 ? n : pr, dx < 0);
     };
     el.addEventListener("touchstart", onStart, { passive: true });
     el.addEventListener("touchmove", onMove, { passive: true });
@@ -145,20 +156,127 @@ export const useBoardSwipe = ({ tableRef, layoutRegions, tableWidth }) => {
 
   const slideMap = useMemo(() => {
     const map = {};
-    const px = slide.px;
-    forPlayer(observingPlayerN).forEach(([, groupId]) => { map[groupId] = px; });
-    if (numPlayers > 1) {
-      if (next === prev) {
-        // Two players: the other board comes in from the side the slide heads away from.
-        forPlayer(next).forEach(([, groupId]) => { map[groupId] = px > 0 ? px - W : px + W; });
-      } else {
-        forPlayer(next).forEach(([, groupId]) => { map[groupId] = px + W; });
-        forPlayer(prev).forEach(([, groupId]) => { map[groupId] = px - W; });
-      }
-    }
+    playerIList.forEach(p => {
+      const parked = (sides.current[p] || 1) * W;
+      const px = trans ? (trans.offsets[p] ?? (p === viewed ? 0 : parked)) : (p === viewed ? 0 : parked);
+      (groupIdsByPlayer[p] || []).forEach(groupId => { map[groupId] = px; });
+    });
     return map;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [boardRegions, observingPlayerN, numPlayers, slide.px, W]);
+  }, [groupIdsByPlayer, viewed, trans, W, playersKey]);
 
-  return { slideMap, slideMs: slide.ms, ghostRegions, goTo };
+  return { slideMap, slideMs: trans ? trans.ms : null, boardRegions, viewed, next, prev, goTo };
+};
+
+// ── Edge switch: a dragged card held at the table's edge ───────────────────
+// While a card is being dragged (with more than one player), holding it within
+// EDGE_PX of the table's left or right edge for DWELL_MS slides in the
+// previous / next player's board, under the card, which can then be dropped
+// there. Held longer, it keeps going round. A bar at each edge shows where to
+// hold and whose board it brings, filling up while the card is held there.
+
+const EDGE_PX = 40;
+const DWELL_MS = 600;
+
+export const useDragEdgeSwitch = ({ tableRef, goTo, next, prev, numPlayers }) => {
+  const [drag, setDrag] = useState(null);   // null, or { side: null | "prev" | "next", n }
+  const timer = useRef(null);
+  const sideRef = useRef(null);
+  const dragging = useRef(false);
+  const count = useRef(0);
+  const live = useRef({});
+  live.current = { goTo, next, prev };
+
+  const arm = () => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      const side = sideRef.current;
+      if (!side) return;
+      const { goTo: go, next: n, prev: p } = live.current;
+      go(side === "next" ? n : p, side === "next");
+      // Still held there: the next board after another wait.
+      count.current += 1;
+      setDrag({ side, n: count.current });
+      arm();
+    }, DWELL_MS);
+  };
+
+  const onDragMove = (x) => {
+    if (numPlayers < 2) return;
+    const rect = tableRef?.current?.getBoundingClientRect();
+    if (!rect) return;
+    const side = x < rect.left + EDGE_PX ? "prev" : x > rect.right - EDGE_PX ? "next" : null;
+    if (dragging.current && side === sideRef.current) return;
+    dragging.current = true;
+    sideRef.current = side;
+    count.current += 1;
+    setDrag({ side, n: count.current });
+    if (side) arm(); else clearTimeout(timer.current);
+  };
+  const onDragEnd = () => {
+    clearTimeout(timer.current);
+    sideRef.current = null;
+    dragging.current = false;
+    setDrag(null);
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  return { drag, onDragMove, onDragEnd };
+};
+
+const playerName = (playerInfo, p) => playerInfo?.[p]?.alias || `Player ${String(p).replace("player", "")}`;
+
+export const DragEdgeOverlay = ({ drag, next, prev }) => {
+  const playerInfo = useSelector(state => state?.gameUi?.playerInfo);
+  // DEBUG (for now): the zones show all the time, bright red, so it's clear
+  // where to hold a card; brighter while a card is dragged, solid while held.
+  if (!next) return null;
+  const bar = (side, player) => {
+    const active = !!drag && drag.side === side;
+    return (
+      <div key={side} style={{
+        position: "absolute",
+        top: 0,
+        bottom: 0,
+        [side === "prev" ? "left" : "right"]: 0,
+        width: EDGE_PX,
+        background: active ? "rgb(255,0,0)" : drag ? "rgba(255,0,0,0.6)" : "rgba(255,0,0,0.3)",
+        borderLeft: side === "next" ? "1px solid rgba(255,255,255,0.25)" : "none",
+        borderRight: side === "prev" ? "1px solid rgba(255,255,255,0.25)" : "none",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        overflow: "hidden",
+      }}>
+        {active &&
+          <div key={drag.n} style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: "rgba(255,255,255,0.5)",
+            animation: `mobile-edge-fill ${DWELL_MS}ms linear forwards`,
+          }}/>}
+        <span style={{
+          position: "relative",
+          writingMode: "vertical-rl",
+          transform: side === "prev" ? "rotate(180deg)" : "none",
+          fontSize: 11,
+          fontWeight: 600,
+          color: "white",
+          whiteSpace: "nowrap",
+          textShadow: "0 1px 2px rgba(0,0,0,0.8)",
+        }}>
+          {side === "prev" ? "\u2190 " : ""}{playerName(playerInfo, player)}{side === "next" ? " \u2192" : ""}
+        </span>
+      </div>
+    );
+  };
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 4500 }}>
+      <style>{"@keyframes mobile-edge-fill { from { height: 0; } to { height: 100%; } }"}</style>
+      {bar("prev", prev)}
+      {bar("next", next)}
+    </div>
+  );
 };

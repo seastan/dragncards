@@ -2,16 +2,19 @@
 // `gameDef.mobileLayout`.
 //
 // One mobile layout covers every player count. It shows the shared regions plus
-// ONE player's board at a time: groupIds written with `playerN` / `{playerN}`
-// resolve to the player currently on screen (observingPlayerN, which the mobile
-// player switcher moves), exactly like the desktop layouts already do. So a
+// ONE player's board at a time: regions whose groupId has `playerN` /
+// `{playerN}` make up a player's board. The mobile table (MobileBoardSwipe)
+// puts every player's copy of them on the table, parked off to the side but
+// the one on screen (playerUi.mobileBoardPlayerN), and switches boards by
+// sliding them. observingPlayerN stays the viewer's own seat throughout, so
+// what they see of cards (peeking, per-player rotation) stays their own. So a
 // plugin writes a single portrait layout and the engine handles 1-, 2-, 3- or
 // 4-player games by letting the user flip between boards.
 //
-// A region can opt out of following the on-screen player with `perspective`:
-// "self" makes its playerN always the viewer's own seat; "panel" makes it the
-// player whose page the top bar's player panel shows (playerUi.mobilePanelPlayerN),
-// so swiping the panel flips e.g. the hand without moving the board.
+// A region can opt out of following the on-screen player with
+// perspective: "self", which makes its playerN always the viewer's own seat.
+// ("panel" — following the top bar's player panel — is now the same as the
+// default: the panel swipe switches the board itself.)
 //
 // The layout is chosen per device, not stored in game state: the room's real
 // layout (game.layout / playerData[n].layout) is untouched, so desktop players
@@ -75,7 +78,7 @@ const toFrac = (v) => {
   return isNaN(n) ? null : n;
 };
 
-export const buildMobileLayout = (mobileLayout, liveLayout, playerN, panelPlayerN = null) => {
+export const buildMobileLayout = (mobileLayout, liveLayout, playerN) => {
   if (!mobileLayout) return null;
   const liveRegions = liveLayout?.regions || {};
   const regions = {};
@@ -83,10 +86,6 @@ export const buildMobileLayout = (mobileLayout, liveLayout, playerN, panelPlayer
     let next = region;
     if (region.perspective === "self" && playerN) {
       next = { ...next, groupId: resolveSelf(region.groupId, playerN) };
-    } else if (region.perspective === "panel" && panelPlayerN) {
-      // Until the panel has reported a page, playerN keeps meaning the
-      // on-screen player, which is where the panel starts.
-      next = { ...next, groupId: resolveSelf(region.groupId, panelPlayerN) };
     }
     const live = liveRegions[key];
     if (live && live.visible !== undefined && region.syncVisibility !== false) {
@@ -155,12 +154,10 @@ export const selectLayout = (state, gameDef) => {
   const mobileLayout = gameDef?.mobileLayout;
   if (!state?.playerUi?.mobileUI || !mobileLayout) return liveLayout;
   const playerN = state?.playerUi?.playerN;
-  const panelPlayerN = state?.playerUi?.mobilePanelPlayerN || null;
-  if (cache.mobileLayout === mobileLayout && cache.liveLayout === liveLayout && cache.playerN === playerN
-      && cache.panelPlayerN === panelPlayerN) {
+  if (cache.mobileLayout === mobileLayout && cache.liveLayout === liveLayout && cache.playerN === playerN) {
     return cache.result;
   }
-  const result = buildMobileLayout(mobileLayout, liveLayout, playerN, panelPlayerN);
-  cache = { mobileLayout, liveLayout, playerN, panelPlayerN, result };
+  const result = buildMobileLayout(mobileLayout, liveLayout, playerN);
+  cache = { mobileLayout, liveLayout, playerN, result };
   return result;
 };

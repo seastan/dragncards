@@ -21,8 +21,9 @@ import "../../css/mobile-guide.css";
 
 // 2: Look, not the panel swipe, switches boards. 3: the panel swipe switches
 // the hand; two-finger swipe switches boards. 4: the panel swipe switches the
-// whole board (no more Look).
-export const GUIDE_VERSION = 4;
+// whole board (no more Look). 5: hold a dragged card at the edge for another
+// player's board.
+export const GUIDE_VERSION = 5;
 const SEEN_KEY = "dragncards_mobile_guide_seen";      // the GUIDE_VERSION last seen
 const LAST_USED_KEY = "dragncards_mobile_last_used";  // ms timestamp
 const AWAY_MS = 30 * 24 * 60 * 60 * 1000;
@@ -344,7 +345,8 @@ export const GestureGuide = ({ onClose }) => {
           <GestureCard title="Other players' hands and boards" demo={<PanelDemo back={back}/>}>
             Swipe the player panel at the top right to switch to another player: their stats, board
             and hand come in together (cards they haven't shown you stay face down). Swipe back to
-            your own panel to return.
+            your own panel to return. To play a card onto another player's board, drag it and hold it
+            at the left or right edge of the screen until their board slides in, then drop it.
           </GestureCard>
           <GestureCard title="Two-finger swipe" demo={<TwoFingerDemo/>}>
             Swipe sideways across the table with two fingers to move to the next or previous player's

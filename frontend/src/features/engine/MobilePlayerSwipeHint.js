@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faTimes } from "@fortawesome/free-solid-svg-icons";
@@ -21,24 +21,18 @@ const writeDone = () => { try { window.localStorage.setItem(DONE_KEY, "true"); }
 
 export const MobilePlayerSwipeHint = () => {
   const numPlayers = usePlayerIList().length;
-  const playerN = useSelector(state => state?.playerUi?.playerN);
-  const observingPlayerN = useSelector(state => state?.playerUi?.observingPlayerN);
-  const panelPlayerN = useSelector(state => state?.playerUi?.mobilePanelPlayerN);
+  const boardPlayerN = useSelector(state => state?.playerUi?.mobileBoardPlayerN);
   const [done, setDone] = useState(readDone);
   const [visible, setVisible] = useState(false);
 
   const finish = () => { writeDone(); setDone(true); };
 
-  // Done once the player has gone to another player, either way.
-  const firstObserving = useRef(observingPlayerN);
+  // Done once the player has brought in another player's board, any way
+  // (mobileBoardPlayerN is null while their own board is on screen).
   useEffect(() => {
-    if (done) return;
-    const own = firstObserving.current || playerN;
-    const boardSwitched = observingPlayerN && firstObserving.current && observingPlayerN !== firstObserving.current;
-    const panelSwiped = panelPlayerN && own && panelPlayerN !== (observingPlayerN || own);
-    if (boardSwitched || panelSwiped) finish();
+    if (!done && boardPlayerN) finish();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [observingPlayerN, panelPlayerN]);
+  }, [boardPlayerN]);
 
   const eligible = numPlayers > 1 && !done;
   useEffect(() => {
@@ -72,7 +66,7 @@ export const MobilePlayerSwipeHint = () => {
       <style>{"@keyframes mobile-hint-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }"}</style>
       {/* Arrow up to the player panel. */}
       <div style={{ position: "absolute", top: -6, right: "25%", width: 12, height: 12, background: "#2563eb", transform: "rotate(45deg)" }}/>
-      Swipe the player bar to switch to another player's board, or swipe two fingers across the table.
+      Swipe the player bar to switch to another player's board, or swipe two fingers across the table. To play a card onto another board, hold it at the screen's edge.
       <FontAwesomeIcon icon={faTimes} style={{ position: "absolute", top: 10, right: 12, opacity: 0.8 }}/>
     </div>
   );

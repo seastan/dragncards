@@ -34,11 +34,9 @@ describe('buildMobileLayout', () => {
     expect(built.regions.playerNHand.groupId).toBe('player1Hand');
   });
 
-  test('points perspective:panel regions at the player panel\'s player', () => {
+  test('leaves perspective:panel regions on the board (playerN), like the default', () => {
     const ml = { ...mobileLayout, regions: { hand: { ...mobileLayout.regions.playerNHand, perspective: 'panel' } } };
-    expect(buildMobileLayout(ml, liveLayout, 'player1', 'player2').regions.hand.groupId).toBe('player2Hand');
-    // Before the panel reports a page, it follows the on-screen player.
-    expect(buildMobileLayout(ml, liveLayout, 'player1', null).regions.hand.groupId).toBe('playerNHand');
+    expect(buildMobileLayout(ml, liveLayout, 'player1').regions.hand.groupId).toBe('playerNHand');
   });
 
   test('leaves viewed-player regions for observingPlayerN substitution', () => {

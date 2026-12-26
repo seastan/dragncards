@@ -1935,7 +1935,7 @@ const getMobileLayoutSchema = (layoutSchema) => {
       "_itemSchema_": {
         ...regionSchema,
         "perspective": {
-          "_description_": "Which player `playerN` in this region's groupId refers to. 'viewed' (default) follows the player whose board is on screen (switched with Look or a two-finger swipe); 'self' always means the viewer's own seat; 'panel' follows the player whose page the top bar's player panel shows, so swiping the panel changes it without moving the board (e.g. a hand).",
+          "_description_": "Which player `playerN` in this region's groupId refers to. 'viewed' (default) makes the region part of each player's board, shown for whichever player's board is on screen (switched by swiping the player panel, a two-finger swipe, or holding a dragged card at the screen's edge); 'self' always means the viewer's own seat; 'panel' is accepted and now behaves like 'viewed'.",
           "_type_": "string",
           "_memberOf_": ["viewed", "self", "panel"],
           "_memberOfPath_": `["viewed", "self", "panel"]`,

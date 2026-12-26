@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { setAlert, setMobilePanelPlayerN, setShowHotkeys } from "../store/playerUiSlice";
+import { setAlert, setMobileBoardPlayerN, setObservingPlayerN, setShowHotkeys } from "../store/playerUiSlice";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBars, faScroll, faTimes, faEye, faLayerGroup, faKeyboard, faListOl, faStar, faUndo, faRedo } from "@fortawesome/free-solid-svg-icons";
 import Dnc3DTable from "../engine-dnc3d/Dnc3DTable";
@@ -18,7 +18,7 @@ import { MobileHotkeyList, HotkeyLabel, hotkeyId, useFavoriteHotkeys, useRunHotk
 import { useTouchAction } from "./hooks/useTouchAction";
 import { useSetTouchAction } from "./hooks/useSetTouchAction";
 import { useDoDragnHotkey } from "./hooks/useDragnHotkeys";
-import { useBoardSwipe } from "./MobileBoardSwipe";
+import { useBoardSwipe, isBoardRegion, useDragEdgeSwitch, DragEdgeOverlay } from "./MobileBoardSwipe";
 import { useRadialMenu, RadialMenuOverlay } from "./MobileRadialMenu";
 import { GestureGuideHost } from "./MobileGestureGuide";
 import { MobilePlayerSwipeHint } from "./MobilePlayerSwipeHint";
@@ -64,16 +64,14 @@ const barButton = {
 
 // One player per page, swiped sideways (native scroll-snap, so it's a real
 // finger drag). Opens on your own seat.
-const PlayerCarousel = ({ onSwitch }) => {
+// `shown`: whoever's board is on screen (your own seat to begin with), so the
+// panel follows a board switch made some other way (the two-finger swipe, a
+// card held at the table's edge).
+const PlayerCarousel = ({ shown, onSwitch }) => {
   const playerIList = usePlayerIList();
-  const playerN = useSelector(state => state?.playerUi?.playerN);
   const ref = useRef(null);
   const [page, setPage] = useState(0);
 
-  // Shows whoever's board is on screen (your own seat to begin with), so it
-  // follows a board switch made some other way (the two-finger swipe).
-  const observingPlayerN = useSelector(state => state?.playerUi?.observingPlayerN);
-  const shown = observingPlayerN || playerN;
   const firstScroll = useRef(true);
   useEffect(() => {
     const el = ref.current;
@@ -85,10 +83,7 @@ const PlayerCarousel = ({ onSwitch }) => {
   }, [shown, playerIList.length]);
 
   // Swiping the panel shows another player's stats and, once the scroll
-  // settles on their page, brings in their whole board — every playerN group,
-  // with the board slide (MobileBoardSwipe's goTo, which then sets
-  // observingPlayerN) — and their hand (regions with perspective "panel").
-  const dispatch = useDispatch();
+  // settles on their page, slides their board in (MobileBoardSwipe's goTo).
   const settle = useRef(null);
   const onScroll = () => {
     const el = ref.current;
@@ -98,15 +93,12 @@ const PlayerCarousel = ({ onSwitch }) => {
     settle.current = setTimeout(() => {
       const player = playerIList[Math.round(el.scrollLeft / el.clientWidth)];
       if (!player) return;
-      dispatch(setMobilePanelPlayerN(player));
       // A no-op for the player already on screen — so the panel scrolling
       // itself to follow a two-finger swipe doesn't switch again.
       onSwitch(player);
     }, 120);
   };
   useEffect(() => () => clearTimeout(settle.current), []);
-  // Leaving the mobile table: the hand goes back to following the board.
-  useEffect(() => () => dispatch(setMobilePanelPlayerN(null)), [dispatch]);
 
   return (
     <div style={{ position: "relative", height: "100%", minWidth: 0 }}>
@@ -139,7 +131,7 @@ const PlayerCarousel = ({ onSwitch }) => {
   );
 };
 
-const MobileTopBar = ({ menuOpen, setMenuOpen, onSwitch }) => (
+const MobileTopBar = ({ menuOpen, setMenuOpen, shown, onSwitch }) => (
   <div
     onClick={(e) => e.stopPropagation()}
     style={{
@@ -161,7 +153,7 @@ const MobileTopBar = ({ menuOpen, setMenuOpen, onSwitch }) => (
       </div>
     </div>
     <div style={{ width: "50%", minWidth: 0, borderLeft: "1px solid rgba(255,255,255,0.08)", position: "relative" }}>
-      <PlayerCarousel onSwitch={onSwitch}/>
+      <PlayerCarousel shown={shown} onSwitch={onSwitch}/>
       {/* More than one player: how to get to the others (once per device). */}
       <MobilePlayerSwipeHint/>
     </div>
@@ -729,23 +721,43 @@ export const MobileTable = React.memo(() => {
     tableRef,
     enabled: !pilesOpen && !chatOpen && !hotkeysOpen && !stepsOpen && !menuOpen && !dropdownMenu,
   });
+  const playerCount = usePlayerIList().length;
   const boardSwipe = useBoardSwipe({
     tableRef,
     layoutRegions: layout?.regions,
     tableWidth: tableSize?.w || window.innerWidth,
   });
+  const edgeSwitch = useDragEdgeSwitch({
+    tableRef,
+    goTo: boardSwipe.goTo,
+    next: boardSwipe.next,
+    prev: boardSwipe.prev,
+    numPlayers: playerCount,
+  });
   const tableSlideX = useMemo(() => ({ ...pileSlideX, ...boardSwipe.slideMap }), [pileSlideX, boardSwipe.slideMap]);
   const pileRegionsKey = JSON.stringify(pilesLive?.rows?.map(r => r.region) || []);
   const tableRegions = useMemo(
     () => ({
-      ...layout?.regions,
-      // The neighbouring players' boards, parked off-screen for the board swipe.
-      ...boardSwipe.ghostRegions,
+      // The shared regions (and perspective:"self" ones) as the layout has
+      // them; every player's board, resolved and parked (MobileBoardSwipe).
+      ...Object.fromEntries(Object.entries(layout?.regions || {}).filter(([, r]) => !isBoardRegion(r))),
+      ...boardSwipe.boardRegions,
       ...(pilesLive ? hiddenPileRegions(pilesLive) : {}),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [layout?.regions, pileRegionsKey, boardSwipe.ghostRegions]
+    [layout?.regions, pileRegionsKey, boardSwipe.boardRegions]
   );
+
+  // You are always yourself on the mobile table: observingPlayerN (what you
+  // see of cards: peeking, per-player rotation) stays your own seat, whoever's
+  // board is on screen. Sitting somewhere else brings your new board back.
+  const playerN = useSelector(state => state?.playerUi?.playerN);
+  const observingPlayerN = useSelector(state => state?.playerUi?.observingPlayerN);
+  useEffect(() => {
+    if (playerN && observingPlayerN !== playerN) dispatch(setObservingPlayerN(playerN));
+  }, [playerN, observingPlayerN, dispatch]);
+  useEffect(() => { dispatch(setMobileBoardPlayerN(null)); }, [playerN, dispatch]);
+  useEffect(() => () => dispatch(setMobileBoardPlayerN(null)), [dispatch]);
 
   // Extend under the notch / home indicator so the safe-area padding below has
   // something to do. Only while this table is mounted: the desktop UI doesn't
@@ -773,7 +785,7 @@ export const MobileTable = React.memo(() => {
         paddingLeft: "env(safe-area-inset-left)",
         paddingRight: "env(safe-area-inset-right)",
       }}>
-      <MobileTopBar menuOpen={menuOpen} setMenuOpen={setMenuOpen} onSwitch={boardSwipe.goTo}/>
+      <MobileTopBar menuOpen={menuOpen} setMenuOpen={setMenuOpen} shown={boardSwipe.viewed} onSwitch={boardSwipe.goTo}/>
       {/* pan-y: horizontal drags here are ours (the board swipe), so the
           browser must not claim them and cancel the pointer partway, which it
           does on any part of the area not covered by the 3D surface's own
@@ -796,6 +808,8 @@ export const MobileTable = React.memo(() => {
           onCardSwipe={onCardSwipe}
           onCardSlide={tokenSlider.onCardSlide}
           onCardQuickview={quickview.onCardQuickview}
+          onDragMove={edgeSwitch.onDragMove}
+          onDragEnd={edgeSwitch.onDragEnd}
           regionSlideX={tableSlideX}
           regionSlideMs={boardSwipe.slideMs ?? SLIDE_MS}
           tiltOverlay={pilesGeometry &&
@@ -831,6 +845,8 @@ export const MobileTable = React.memo(() => {
           }}>
           <MessageBox hover={chatOpen}/>
         </div>
+        {/* While a card is dragged: hold it at an edge for another player's board. */}
+        <DragEdgeOverlay drag={edgeSwitch.drag} next={boardSwipe.next} prev={boardSwipe.prev}/>
         {/* New log entries, briefly; not while the log itself is open. */}
         <MobileLogToast hidden={chatOpen}/>
         <HotkeysSheet open={hotkeysOpen} onClose={() => setHotkeysOpen(false)}/>

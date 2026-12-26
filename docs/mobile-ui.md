@@ -50,10 +50,16 @@ first tap goes full screen.
 - **Browse** shows its fan mid-table, just above its controls, cards half a card apart; a
   sideways swipe scrolls it, dragging a card down out of it moves the card. The
   same swipe-to-scroll works on any row or fan that overflows.
-- One player's board on screen at a time (`observingPlayerN`). Swiping the top
-  bar's player panel to a player, or a two-finger swipe across the table, puts
-  their board (every playerN group) and hand on the table, sliding over from
-  the side. There is no *Look* button on the mobile table. A second finger landing
+- One player's board on screen at a time (`playerUi.mobileBoardPlayerN`, null
+  for your own). Every player's board is on the table all the time — the
+  layout's playerN regions resolved once per player — with the ones not on
+  screen parked a table-width to the side; switching only slides them, so it
+  never rebuilds the table. Swiping the top bar's player panel to a player, a
+  two-finger swipe across the table, or a dragged card held at the table's
+  left/right edge for 0.6s brings their board in; the dragged card survives
+  the switch and can be dropped there. `observingPlayerN` stays your own seat
+  (it decides what you see of cards: peeking, per-player rotation). There is
+  no *Look* button on the mobile table. A second finger landing
   during a card drag abandons the drag (the card goes home).
 - The room's real layout is not touched; desktop players in the same room see
   no change.
@@ -70,7 +76,7 @@ Same shape as an entry of `gameDef.layouts`, with these differences:
 | `defaultFavorites` | Deprecated here: use the top-level `gameDef.defaultFavorites` (see Favourite hotkeys). Read when that's absent. The hotkeys a player starts with as favourites until they star or unstar one themselves. Entries are `"<tab>:<key>"`, the tab being the hotkeys sheet's: `token:<key>`, `card:<key>`, `game:<key>` or `dragn:<key>`. Entries matching no hotkey are skipped. LotR: `["game:W", "game:E", "token:1", "token:2", "token:3", "card:Q"]` (advance the round, reveal an encounter card, the resource, progress and damage tokens, commit / uncommit). |
 | `hiddenPiles` | Groups kept off the table and shown as piles in the Piles drawer instead. Each entry is a groupId, or `{"groupId": ..., "showWhenEmpty": true}`: empty piles are left out unless marked, and a pile you drop the first card onto (a discard) needs the mark. `playerN` resolves to the player on screen. |
 | `textBoxes` | As in desktop layouts. A box whose key also exists in the room's current layout shows that box's `label` and `visible` (which game actions update, e.g. LotR's `roundAdvancement` hint) at this box's own position and style; `syncContent: false` opts out. A visible box spanning the top edge (top 0, left 0, full width) reserves its height: the regions are squeezed into the space below it. Like the 3D table generally, only boxes with `hover: true` are drawn. |
-| `region.perspective` | `"viewed"` (default) follows the on-screen player. `"self"` always means the viewer's own seat, for a region that should stay yours whoever's board is on screen. `"panel"` follows the player whose page the top bar's player panel shows (the panel swipe now switches the board too, so this is the on-screen player once the slide lands): LotR's hand uses it (another player's hand is face down unless they've shown it). |
+| `region.perspective` | `"viewed"` (default) follows the on-screen player. `"self"` always means the viewer's own seat, for a region that should stay yours whoever's board is on screen. `"panel"` is now the same as the default (it used to follow the top bar's player panel separately from the board). |
 | `region.syncVisibility` | If a mobile region's key also exists in the room's current layout, the mobile region copies that region's `visible` flag, so show/hide buttons (e.g. `TOGGLE_TABLE_BUTTON`) keep working. `false` opts out. |
 
 Positions are fractions of the table area between the top and bottom bars,
