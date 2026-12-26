@@ -5,9 +5,8 @@ import { faTimes } from "@fortawesome/free-solid-svg-icons";
 import { usePlayerIList } from "./hooks/usePlayerIList";
 
 // Mobile UI, games with more than one player: a callout under the top bar's
-// player panel pointing out how to get to the other players — swipe the panel
-// (their stats and hand; Look brings their board), or swipe two fingers across
-// the table (their board).
+// player panel pointing out how to get to the other players' boards — swipe
+// the panel, or swipe two fingers across the table.
 //
 // It shows a moment after the table opens and goes away by itself after a
 // while. Once the player has done it — swiped the panel to someone else, or
@@ -73,7 +72,7 @@ export const MobilePlayerSwipeHint = () => {
       <style>{"@keyframes mobile-hint-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }"}</style>
       {/* Arrow up to the player panel. */}
       <div style={{ position: "absolute", top: -6, right: "25%", width: 12, height: 12, background: "#2563eb", transform: "rotate(45deg)" }}/>
-      Swipe the player bar to see the other players (<b>Look</b> shows their board), or swipe two fingers across the table to switch boards.
+      Swipe the player bar to switch to another player's board, or swipe two fingers across the table.
       <FontAwesomeIcon icon={faTimes} style={{ position: "absolute", top: 10, right: 12, opacity: 0.8 }}/>
     </div>
   );

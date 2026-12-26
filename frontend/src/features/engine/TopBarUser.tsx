@@ -36,9 +36,10 @@ export const TopBarUserButton: React.FC<TopBarUserButtonProps> = ({
   );
 };
 
-// onLook: replaces the plain switch of observingPlayerN when Look is pressed
-// (the mobile table slides the boards over instead).
-export const TopBarUser = React.memo(({ playerI, onLook }: { playerI: string, onLook?: (playerI: string) => void }) => {
+// onLook: replaces the plain switch of observingPlayerN when Look is pressed.
+// hideLook: no Look button, the seat button takes the row (the mobile table,
+// where swiping the player panel switches boards).
+export const TopBarUser = React.memo(({ playerI, onLook, hideLook = false }: { playerI: string, onLook?: (playerI: string) => void, hideLook?: boolean }) => {
   const { gameBroadcast, chatBroadcast } = useContext(BroadcastContext) as any;
   const dispatch = useDispatch();
   const siteL10n = useSiteL10n();
@@ -93,27 +94,27 @@ export const TopBarUser = React.memo(({ playerI, onLook }: { playerI: string, on
   const sitButton = () => {
     if (!isLoggedIn) {
       return (
-        <TopBarUserButton onClickHandler={() => handleSitClick("log_in")} extraParentClass="w-1/2" extraButtonClass={neutralBtn}>
+        <TopBarUserButton onClickHandler={() => handleSitClick("log_in")} extraParentClass={hideLook ? "w-full" : "w-1/2"} extraButtonClass={neutralBtn}>
           {siteL10n("logIn")}
         </TopBarUserButton>
       );
     } else if (sittingUserId) {
       if (isMe) {
         return (
-          <TopBarUserButton onClickHandler={() => handleSitClick("get_up")} extraParentClass="w-1/2" extraButtonClass={activeBtn}>
+          <TopBarUserButton onClickHandler={() => handleSitClick("get_up")} extraParentClass={hideLook ? "w-full" : "w-1/2"} extraButtonClass={activeBtn}>
             {siteL10n("getUp")}
           </TopBarUserButton>
         );
       } else {
         return (
-          <TopBarUserButton onClickHandler={null} extraParentClass="w-1/2" extraButtonClass="text-gray-500 cursor-default">
+          <TopBarUserButton onClickHandler={null} extraParentClass={hideLook ? "w-full" : "w-1/2"} extraButtonClass="text-gray-500 cursor-default">
             {siteL10n("taken")}
           </TopBarUserButton>
         );
       }
     } else {
       return (
-        <TopBarUserButton onClickHandler={() => handleSitClick("sit")} extraParentClass="w-1/2" extraButtonClass={neutralBtn}>
+        <TopBarUserButton onClickHandler={() => handleSitClick("sit")} extraParentClass={hideLook ? "w-full" : "w-1/2"} extraButtonClass={neutralBtn}>
           {siteL10n("sit")}
         </TopBarUserButton>
       );
@@ -150,13 +151,14 @@ export const TopBarUser = React.memo(({ playerI, onLook }: { playerI: string, on
 
           <div className="flex gap-0.5 cursor-default px-0.5" style={{ height: "50%" }}>
             {sitButton()}
-            <TopBarUserButton
-              onClickHandler={() => handleObserveClick()}
-              extraParentClass="w-1/2"
-              extraButtonClass={isObserving ? activeBtn : neutralBtn}
-            >
-              {siteL10n("look")}
-            </TopBarUserButton>
+            {!hideLook &&
+              <TopBarUserButton
+                onClickHandler={() => handleObserveClick()}
+                extraParentClass="w-1/2"
+                extraButtonClass={isObserving ? activeBtn : neutralBtn}
+              >
+                {siteL10n("look")}
+              </TopBarUserButton>}
           </div>
         </div>
 

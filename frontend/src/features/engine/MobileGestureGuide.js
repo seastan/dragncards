@@ -20,8 +20,9 @@ import "../../css/mobile-guide.css";
 // Bump GUIDE_VERSION when the gestures change, so returning players hear of it.
 
 // 2: Look, not the panel swipe, switches boards. 3: the panel swipe switches
-// the hand; two-finger swipe switches boards.
-export const GUIDE_VERSION = 3;
+// the hand; two-finger swipe switches boards. 4: the panel swipe switches the
+// whole board (no more Look).
+export const GUIDE_VERSION = 4;
 const SEEN_KEY = "dragncards_mobile_guide_seen";      // the GUIDE_VERSION last seen
 const LAST_USED_KEY = "dragncards_mobile_last_used";  // ms timestamp
 const AWAY_MS = 30 * 24 * 60 * 60 * 1000;
@@ -131,12 +132,12 @@ const PanelDemo = ({ back }) => (
   <Stage>
     <div className="gg-strip">
       <div className="gg-strip-pages">
-        <div className="gg-strip-page">Player 1<span className="gg-look">Look</span></div>
-        <div className="gg-strip-page">Player 2<span className="gg-look">Look</span></div>
+        <div className="gg-strip-page">Player 1</div>
+        <div className="gg-strip-page">Player 2</div>
       </div>
     </div>
     <div className="gg-boards">
-      {/* Boards: Player 1's, then Player 2's, brought in by Look. */}
+      {/* Boards: Player 1's, then Player 2's, brought in by the panel swipe. */}
       <div className="gg-boards-inner">
         <Card x={30} y={6}/>
         <Card x={80} y={6}/>
@@ -145,7 +146,7 @@ const PanelDemo = ({ back }) => (
         <Card x={360} y={6}/>
       </div>
       {/* Hands: yours, then Player 2's (face down unless they show it),
-          brought in by the panel swipe itself. */}
+          moving with the boards. */}
       <div className="gg-hands-inner">
         <div className="gg-handband" style={{ left: 0 }}/>
         <Card x={60} y={66}/>
@@ -341,9 +342,9 @@ export const GestureGuide = ({ onClose }) => {
 
         <Section title="Players and undo">
           <GestureCard title="Other players' hands and boards" demo={<PanelDemo back={back}/>}>
-            Swipe the player panel at the top right to see each player's stats and hand (cards they
-            haven't shown you stay face down). Tap <b>Look</b> on a player to put their board on the
-            table too, and <b>Look</b> on your own panel to come back.
+            Swipe the player panel at the top right to switch to another player: their stats, board
+            and hand come in together (cards they haven't shown you stay face down). Swipe back to
+            your own panel to return.
           </GestureCard>
           <GestureCard title="Two-finger swipe" demo={<TwoFingerDemo/>}>
             Swipe sideways across the table with two fingers to move to the next or previous player's

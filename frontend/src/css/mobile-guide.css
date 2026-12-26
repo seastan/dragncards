@@ -259,12 +259,11 @@
 .gg-strip-pages { position: absolute; top: 0; left: 0; width: 560px; height: 30px; display: flex; animation-name: gg-strip; }
 @keyframes gg-strip { 0%, 8% { transform: translateX(0); } 28%, 100% { transform: translateX(-280px); } }
 .gg-strip-page { position: relative; width: 280px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: #e5e7eb; }
-.gg-look { position: absolute; right: 18px; top: 6px; padding: 2px 8px; border-radius: 4px; background: #4b5563; font-size: 10px; }
 .gg-handband { position: absolute; top: 62px; width: 280px; height: 64px; background: rgba(0, 0, 0, 0.3); }
 .gg-boards { position: absolute; left: 0; right: 0; top: 31px; bottom: 0; overflow: hidden; }
 .gg-boards-inner { position: absolute; top: 0; left: 0; width: 560px; height: 100%; animation-name: gg-boards; }
-/* The hands move with the panel (gg-strip's timing), the boards with Look. */
-.gg-hands-inner { position: absolute; top: 0; left: 0; width: 560px; height: 100%; animation-name: gg-strip; }
+/* The board and hand slide in once the panel swipe settles. */
+.gg-hands-inner { position: absolute; top: 0; left: 0; width: 560px; height: 100%; animation-name: gg-boards; }
 
 /* ── Two-finger swipe ───────────────────────────────────────────────────── */
 .gg-tf-boards { position: absolute; top: 0; left: 0; width: 560px; height: 100%; animation-name: gg-tf-boards; }
@@ -283,18 +282,14 @@
   32% { opacity: 1; transform: translate(75px, 86px) scale(0.85); }
   38%, 100% { opacity: 0; transform: translate(75px, 86px) scale(1); }
 }
-@keyframes gg-boards { 0%, 47% { transform: translateX(0); } 62%, 100% { transform: translateX(-280px); } }
+@keyframes gg-boards { 0%, 32% { transform: translateX(0); } 46%, 100% { transform: translateX(-280px); } }
 .gg-panel-finger { animation-name: gg-panel-finger; }
-/* Swipe the panel to Player 2, then tap their Look (right end of the strip). */
+/* Swipe the panel to Player 2, and let go. */
 @keyframes gg-panel-finger {
   0% { opacity: 0; transform: translate(207px, 2px); }
   8% { opacity: 1; transform: translate(207px, 2px) scale(0.85); }
-  28% { transform: translate(67px, 2px) scale(0.85); }
-  32% { transform: translate(67px, 2px) scale(1); }
-  40% { transform: translate(229px, 2px) scale(1); }
-  44% { transform: translate(229px, 2px) scale(0.75); }
-  48% { opacity: 1; transform: translate(229px, 2px) scale(1); }
-  56%, 100% { opacity: 0; transform: translate(229px, 2px) scale(1); }
+  28% { opacity: 1; transform: translate(67px, 2px) scale(0.85); }
+  34%, 100% { opacity: 0; transform: translate(67px, 2px) scale(1); }
 }
 
 /* ── Token hotkey: tap, swipe down ──────────────────────────────────────── */

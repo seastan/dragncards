@@ -31,7 +31,7 @@ const releases = [
           "On a phone or tablet you will be offered it when you join a game, or turn it on any time in View > Preferences > This device. It only changes that device, so your desktop stays as it is, and other players in the room see no difference.",
           "Tap a card to see it full size with its menu underneath. Decks, discards and other piles are tucked into a Piles drawer you can drag cards in and out of.",
           "Hotkeys work without a keyboard: arm a token or card action from the Hotkeys menu and tap cards to apply it (with a token armed, swipe a card up or down to add or remove one), or press on the table for the favorites wheel.",
-          "Swipe across the top bar to check each player's stats, and use Look to see their board. A Gesture Guide in the ☰ menu shows every gesture.",
+          "Swipe across the top bar to switch to another player's board, stats and hand. A Gesture Guide in the ☰ menu shows every gesture.",
           "Tip: add DragnCards to your home screen for a full-screen experience.",
         ],
       },

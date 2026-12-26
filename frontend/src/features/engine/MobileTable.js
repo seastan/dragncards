@@ -64,14 +64,14 @@ const barButton = {
 
 // One player per page, swiped sideways (native scroll-snap, so it's a real
 // finger drag). Opens on your own seat.
-const PlayerCarousel = ({ onLook }) => {
+const PlayerCarousel = ({ onSwitch }) => {
   const playerIList = usePlayerIList();
   const playerN = useSelector(state => state?.playerUi?.playerN);
   const ref = useRef(null);
   const [page, setPage] = useState(0);
 
   // Shows whoever's board is on screen (your own seat to begin with), so it
-  // follows a Look that switches boards.
+  // follows a board switch made some other way (the two-finger swipe).
   const observingPlayerN = useSelector(state => state?.playerUi?.observingPlayerN);
   const shown = observingPlayerN || playerN;
   const firstScroll = useRef(true);
@@ -85,9 +85,9 @@ const PlayerCarousel = ({ onLook }) => {
   }, [shown, playerIList.length]);
 
   // Swiping the panel shows another player's stats and, once the scroll
-  // settles on their page, puts their hand in the hand row (regions with
-  // perspective "panel"). Their board comes with *Look* (or a two-finger swipe
-  // on the table), with the board slide.
+  // settles on their page, brings in their whole board — every playerN group,
+  // with the board slide (MobileBoardSwipe's goTo, which then sets
+  // observingPlayerN) — and their hand (regions with perspective "panel").
   const dispatch = useDispatch();
   const settle = useRef(null);
   const onScroll = () => {
@@ -97,7 +97,11 @@ const PlayerCarousel = ({ onLook }) => {
     clearTimeout(settle.current);
     settle.current = setTimeout(() => {
       const player = playerIList[Math.round(el.scrollLeft / el.clientWidth)];
-      if (player) dispatch(setMobilePanelPlayerN(player));
+      if (!player) return;
+      dispatch(setMobilePanelPlayerN(player));
+      // A no-op for the player already on screen — so the panel scrolling
+      // itself to follow a two-finger swipe doesn't switch again.
+      onSwitch(player);
     }, 120);
   };
   useEffect(() => () => clearTimeout(settle.current), []);
@@ -120,7 +124,7 @@ const PlayerCarousel = ({ onLook }) => {
         }}>
         {playerIList.map((playerI) => (
           <div key={playerI} style={{ flex: "0 0 100%", height: "100%", scrollSnapAlign: "start", fontSize: 12 }}>
-            <TopBarUser playerI={playerI} onLook={onLook}/>
+            <TopBarUser playerI={playerI} hideLook/>
           </div>
         ))}
       </div>
@@ -135,7 +139,7 @@ const PlayerCarousel = ({ onLook }) => {
   );
 };
 
-const MobileTopBar = ({ menuOpen, setMenuOpen, onLook }) => (
+const MobileTopBar = ({ menuOpen, setMenuOpen, onSwitch }) => (
   <div
     onClick={(e) => e.stopPropagation()}
     style={{
@@ -157,7 +161,7 @@ const MobileTopBar = ({ menuOpen, setMenuOpen, onLook }) => (
       </div>
     </div>
     <div style={{ width: "50%", minWidth: 0, borderLeft: "1px solid rgba(255,255,255,0.08)", position: "relative" }}>
-      <PlayerCarousel onLook={onLook}/>
+      <PlayerCarousel onSwitch={onSwitch}/>
       {/* More than one player: how to get to the others (once per device). */}
       <MobilePlayerSwipeHint/>
     </div>
@@ -769,7 +773,7 @@ export const MobileTable = React.memo(() => {
         paddingLeft: "env(safe-area-inset-left)",
         paddingRight: "env(safe-area-inset-right)",
       }}>
-      <MobileTopBar menuOpen={menuOpen} setMenuOpen={setMenuOpen} onLook={boardSwipe.goTo}/>
+      <MobileTopBar menuOpen={menuOpen} setMenuOpen={setMenuOpen} onSwitch={boardSwipe.goTo}/>
       {/* pan-y: horizontal drags here are ours (the board swipe), so the
           browser must not claim them and cancel the pointer partway, which it
           does on any part of the area not covered by the 3D surface's own
