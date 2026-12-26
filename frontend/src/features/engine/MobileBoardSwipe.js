@@ -175,7 +175,9 @@ export const useBoardSwipe = ({ tableRef, layoutRegions, tableWidth }) => {
 // there. Held longer, it keeps going round. A bar at each edge shows where to
 // hold and whose board it brings, filling up while the card is held there.
 
-const EDGE_PX = 40;
+const EDGE_PX = 20;     // the strip along each edge
+const BULGE_PX = 26;    // how far its middle bulges out past the strip
+const BULGE_H = 150;    // and over what height
 const DWELL_MS = 600;
 
 export const useDragEdgeSwitch = ({ tableRef, goTo, next, prev, numPlayers }) => {
@@ -201,11 +203,11 @@ export const useDragEdgeSwitch = ({ tableRef, goTo, next, prev, numPlayers }) =>
     }, DWELL_MS);
   };
 
-  const onDragMove = (x) => {
+  const onDragMove = (x, y) => {
     if (numPlayers < 2) return;
     const rect = tableRef?.current?.getBoundingClientRect();
     if (!rect) return;
-    const side = x < rect.left + EDGE_PX ? "prev" : x > rect.right - EDGE_PX ? "next" : null;
+    const side = inEdgeZone(x - rect.left, y, rect) ? "prev" : inEdgeZone(rect.right - x, y, rect) ? "next" : null;
     if (dragging.current && side === sideRef.current) return;
     dragging.current = true;
     sideRef.current = side;
@@ -224,6 +226,16 @@ export const useDragEdgeSwitch = ({ tableRef, goTo, next, prev, numPlayers }) =>
   return { drag, onDragMove, onDragEnd };
 };
 
+// dx: distance in from the edge. The strip, or the half-ellipse bulging out
+// of its middle.
+const inEdgeZone = (dx, y, rect) => {
+  if (dx < 0) return false;
+  if (dx < EDGE_PX) return true;
+  const ex = (dx - EDGE_PX) / BULGE_PX;
+  const ey = (y - (rect.top + rect.height / 2)) / (BULGE_H / 2);
+  return ex * ex + ey * ey <= 1;
+};
+
 const playerName = (playerInfo, p) => playerInfo?.[p]?.alias || `Player ${String(p).replace("player", "")}`;
 
 export const DragEdgeOverlay = ({ drag, next, prev }) => {
@@ -233,34 +245,37 @@ export const DragEdgeOverlay = ({ drag, next, prev }) => {
   if (!next) return null;
   const bar = (side, player) => {
     const active = !!drag && drag.side === side;
+    const edge = side === "prev" ? "left" : "right";
     return (
-      <div key={side} style={{
-        position: "absolute",
-        top: 0,
-        bottom: 0,
-        [side === "prev" ? "left" : "right"]: 0,
-        width: EDGE_PX,
-        background: active ? "rgb(255,0,0)" : drag ? "rgba(255,0,0,0.6)" : "rgba(255,0,0,0.3)",
-        borderLeft: side === "next" ? "1px solid rgba(255,255,255,0.25)" : "none",
-        borderRight: side === "prev" ? "1px solid rgba(255,255,255,0.25)" : "none",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        overflow: "hidden",
-      }}>
-        {active &&
-          <div key={drag.n} style={{
-            position: "absolute",
-            left: 0,
-            right: 0,
-            bottom: 0,
-            background: "rgba(255,255,255,0.5)",
-            animation: `mobile-edge-fill ${DWELL_MS}ms linear forwards`,
-          }}/>}
+      <React.Fragment key={side}>
+        {/* The shape: a strip and an ellipse centred on its inner edge, both
+            solid, faded together (no darker overlap). */}
+        <div style={{ position: "absolute", top: 0, bottom: 0, [edge]: 0, width: EDGE_PX + BULGE_PX,
+          opacity: active ? 1 : drag ? 0.6 : 0.3 }}>
+          <div style={{ position: "absolute", top: 0, bottom: 0, [edge]: 0, width: EDGE_PX, background: "rgb(255,0,0)", overflow: "hidden" }}>
+            {active &&
+              <div key={drag.n} style={{
+                position: "absolute", left: 0, right: 0, bottom: 0,
+                background: "rgba(255,255,255,0.6)",
+                animation: `mobile-edge-fill ${DWELL_MS}ms linear forwards`,
+              }}/>}
+          </div>
+          <div style={{ position: "absolute", top: "50%", [edge]: EDGE_PX - BULGE_PX, width: 2 * BULGE_PX, height: BULGE_H,
+            marginTop: -BULGE_H / 2, borderRadius: "50%", background: "rgb(255,0,0)" }}/>
+        </div>
         <span style={{
-          position: "relative",
+          position: "absolute",
+          top: "50%",
+          [edge]: 0,
+          width: EDGE_PX + BULGE_PX,
+          maxHeight: BULGE_H - 16,
+          transform: `translateY(-50%)${side === "prev" ? " rotate(180deg)" : ""}`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
           writingMode: "vertical-rl",
-          transform: side === "prev" ? "rotate(180deg)" : "none",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
           fontSize: 11,
           fontWeight: 600,
           color: "white",
@@ -269,7 +284,7 @@ export const DragEdgeOverlay = ({ drag, next, prev }) => {
         }}>
           {side === "prev" ? "\u2190 " : ""}{playerName(playerInfo, player)}{side === "next" ? " \u2192" : ""}
         </span>
-      </div>
+      </React.Fragment>
     );
   };
   return (
