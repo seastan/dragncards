@@ -21,6 +21,7 @@ import { useDoDragnHotkey } from "./hooks/useDragnHotkeys";
 import { useBoardSwipe } from "./MobileBoardSwipe";
 import { useRadialMenu, RadialMenuOverlay } from "./MobileRadialMenu";
 import { GestureGuideHost } from "./MobileGestureGuide";
+import { MobilePlayerSwipeHint } from "./MobilePlayerSwipeHint";
 import { RADIAL_USES_KEY } from "./MobileHotkeys";
 import { MobileStepTracker } from "./MobileStepTracker";
 import { MobileLogToast } from "./MobileLogToast";
@@ -155,8 +156,10 @@ const MobileTopBar = ({ menuOpen, setMenuOpen, onLook }) => (
         <TopBarShared/>
       </div>
     </div>
-    <div style={{ width: "50%", minWidth: 0, borderLeft: "1px solid rgba(255,255,255,0.08)" }}>
+    <div style={{ width: "50%", minWidth: 0, borderLeft: "1px solid rgba(255,255,255,0.08)", position: "relative" }}>
       <PlayerCarousel onLook={onLook}/>
+      {/* More than one player: how to get to the others (once per device). */}
+      <MobilePlayerSwipeHint/>
     </div>
   </div>
 );
