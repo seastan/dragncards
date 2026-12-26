@@ -8,9 +8,66 @@ import { PatreonModal } from "../store/support/PatreonModal";
 ReactModal.setAppElement("#root");
 
 // Bump this number each time you add a new release entry.
-export const WHATS_NEW_VERSION = 2;
+export const WHATS_NEW_VERSION = 3;
 
 const releases = [
+  {
+    version: 3.1,
+    whatsNewVersion: 3,
+    date: "Dec 4, 2026",
+    title: "Mobile Layout, Favorite Hotkeys & Hidden Piles",
+    sections: [
+      {
+        heading: "📱 Mobile Layout",
+        media: {
+          src: "/videos/whats-new-mobile-layout.webm",
+          type: "video/webm",
+          mp4: "/videos/whats-new-mobile-layout.mp4",
+          ariaLabel: "The mobile layout on a phone: pressing the table opens the favorites wheel, then two taps add damage to an enemy",
+          portrait: true,
+        },
+        items: [
+          "Games that support it (currently Lord of the Rings LCG) now have a layout built for phones: tall, one-handed, and arranged to fit a portrait screen.",
+          "On a phone or tablet you will be offered it when you join a game, or turn it on any time in View > Preferences > This device. It only changes that device, so your desktop stays as it is, and other players in the room see no difference.",
+          "Tap a card to see it full size with its menu underneath. Decks, discards and other piles are tucked into a Piles drawer you can drag cards in and out of.",
+          "Hotkeys work without a keyboard: arm a token or card action from the Hotkeys menu and tap cards to apply it (with a token armed, swipe a card up or down to add or remove one), or press on the table for the favorites wheel.",
+          "Swipe across the top bar to check each player's stats, and use Look to see their board. A Gesture Guide in the ☰ menu shows every gesture.",
+          "Tip: add DragnCards to your home screen for a full-screen experience.",
+        ],
+      },
+      {
+        heading: "⭐ Favorite Hotkeys Wheel",
+        media: {
+          src: "/videos/whats-new-favorites-wheel.webm",
+          type: "video/webm",
+          mp4: "/videos/whats-new-favorites-wheel.mp4",
+          ariaLabel: "Dragging on the table to open the favorite hotkeys wheel and pick a hotkey",
+        },
+        items: [
+          "Pick the hotkeys you use most as favorites: open View > Favorite hotkeys, click Edit, and star them. Drag a row in the list to change their order.",
+          "Click and drag on an empty part of the table and your favorites pop up in a wheel around the pointer. Drag toward one and let go to use it, or come back to the middle to cancel.",
+          "Token and card hotkeys stay switched on after you pick them, so you can click card after card to apply them. Click the table to stop.",
+          "Favorites are saved to your account for each game, so they follow you to any device. Games come with a starting set until you make your own.",
+        ],
+      },
+      {
+        heading: "🗂️ Hidden Piles Drawer",
+        media: {
+          src: "/videos/whats-new-hidden-piles.webm",
+          type: "video/webm",
+          mp4: "/videos/whats-new-hidden-piles.mp4",
+          ariaLabel: "The hidden piles drawer sliding out from the right edge, a pile spreading out its cards, and a card dragged out of it and back in",
+        },
+        items: [
+          "Piles that don't have a spot on the table (such as the quest deck, set aside, victory display and sideboard) now live in a Hidden Piles drawer on the right edge of the table.",
+          "In 3D mode, move the pointer to the right edge, or drag a card there, and the drawer slides out. In 2D mode, click the PILES tab, and click the table to close it.",
+          "Drag cards onto and off the piles in the drawer just as you would on the table. Each pile shows its name and card count, with buttons to browse it or open its menu.",
+          "In 3D mode, rest the pointer on a pile for a second to spread all of its cards out over the table, then drag any of them where you need it.",
+          "The drawer lists piles that have cards; click Show all to see every pile.",
+        ],
+      },
+    ],
+  },
   {
     version: 3.0,
     whatsNewVersion: 2,
@@ -102,6 +159,33 @@ const mediaStyle = {
   backgroundColor: "#111827",
 };
 
+// A looping, silent clip, for a whole release (release.media) or one section
+// (section.media). mp4: an H.264 copy, for browsers that can't play WebM
+// (older iPhones). portrait: a phone-shaped clip, kept to a readable height and
+// centred rather than stretched to the modal's width.
+const portraitMediaStyle = {
+  ...mediaStyle,
+  width: "auto",
+  maxWidth: "100%",
+  maxHeight: "min(440px, 60vh)",
+  marginLeft: "auto",
+  marginRight: "auto",
+};
+
+const WhatsNewMedia = ({ media }) => (
+  <video
+    autoPlay
+    loop
+    muted
+    playsInline
+    aria-label={media.ariaLabel}
+    style={media.portrait ? portraitMediaStyle : mediaStyle}
+  >
+    <source src={media.src} type={media.type} />
+    {media.mp4 && <source src={media.mp4} type="video/mp4" />}
+  </video>
+);
+
 const releaseStyle = {
   paddingBottom: "18px",
   marginBottom: "18px",
@@ -146,6 +230,7 @@ export const WhatsNewModal = ({ isOpen, closeModal, user }) => {
         overlay: {},
         content: {
           width: "600px",
+          maxWidth: "calc(100vw - 16px)",
         },
       }}
     >
@@ -163,23 +248,12 @@ export const WhatsNewModal = ({ isOpen, closeModal, user }) => {
             key={release.version}
             style={ri === visibleReleases.length - 1 ? undefined : releaseStyle}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "16px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "12px", marginBottom: "16px" }}>
               <span style={{ fontSize: "1.05rem", fontWeight: 600 }}>{release.title}</span>
               <span style={{ fontSize: "0.75rem", color: "#9ca3af" }}>{release.date}</span>
             </div>
 
-            {release.media && (
-              <video
-                autoPlay
-                loop
-                muted
-                playsInline
-                aria-label={release.media.ariaLabel}
-                style={mediaStyle}
-              >
-                <source src={release.media.src} type={release.media.type} />
-              </video>
-            )}
+            {release.media && <WhatsNewMedia media={release.media}/>}
 
             {release.sections.map((section, si) => (
               <div key={si} style={sectionStyle}>
@@ -194,6 +268,7 @@ export const WhatsNewModal = ({ isOpen, closeModal, user }) => {
                     </span>
                   )}
                 </div>
+                {section.media && <WhatsNewMedia media={section.media}/>}
                 <ul style={listStyle}>
                   {section.items.map((item, ii) => (
                     <li key={ii} style={listItemStyle}>{item}</li>

@@ -22,6 +22,22 @@ export const clampMenuTop = (top, activeMenu) => (
   activeMenu === ALL_GROUPS_MENU ? Math.max(8, Math.min(top, window.innerHeight * 0.46)) : top
 )
 
+// Mobile UI renders the menus inside its own sheet (MobileMenuSheet) rather
+// than floating them at the pointer: undo .dropdown's absolute positioning,
+// fixed width and animated height so the menu just fills its container.
+export const EMBEDDED_MENU_STYLE = {
+  position: "relative",
+  width: "100%",
+  height: "auto",
+  top: "auto",
+  left: "auto",
+  overflow: "visible",
+  border: "none",
+  borderRadius: 0,
+  background: "transparent",
+  padding: "4px 8px",
+};
+
 export const calcHeightCommon = (el, setMenuHeight) => {
   const height = el.clientHeight+50;
   setMenuHeight(height);
@@ -49,7 +65,7 @@ export const DropdownItem = (props) => {
   }
 
   return (
-    <a href="#" className="menu-item" onClick={(event) => handleDropDownItemClick(event)}>    
+    <a href="#" className={props.className ? `menu-item ${props.className}` : "menu-item"} onClick={(event) => handleDropDownItemClick(event)}>
       {props.leftIcon && <span className="icon-button">{props.leftIcon}</span>}
       {props.children}
       {props.rightIconClickCallback ? 

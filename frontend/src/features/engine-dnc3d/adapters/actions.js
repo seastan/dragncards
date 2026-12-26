@@ -14,6 +14,12 @@ export function buildEngineCallbacks(doActionList, reverseIdMap) {
     return store.getState()?.gameUi?.game;
   }
 
+  // Holding Shift while dropping keeps the card's side as it is (no flip on
+  // leaving a face-down deck), as the 2D drag does (DragContainer).
+  function allowFlip() {
+    return !store.getState()?.playerUi?.keypress?.Shift;
+  }
+
   function dcCardIdFor(dnc3dId) {
     return reverseIdMap?.get(dnc3dId);
   }
@@ -38,7 +44,7 @@ export function buildEngineCallbacks(doActionList, reverseIdMap) {
 
       const actionList = [
         ["LOG", "$ALIAS_N", " moved a card."],
-        ["MOVE_STACK", stackId, toRegionId, destIndex],
+        ["MOVE_STACK", stackId, toRegionId, destIndex, { allowFlip: allowFlip() }],
       ];
 
       // Free regions need an explicit position update.
@@ -77,7 +83,7 @@ export function buildEngineCallbacks(doActionList, reverseIdMap) {
 
       doActionList([
         ["LOG", "$ALIAS_N", " attached a card."],
-        ["MOVE_STACK", sourceStackId, targetGroupId, targetStackIndex, { combine: side }],
+        ["MOVE_STACK", sourceStackId, targetGroupId, targetStackIndex, { combine: side, allowFlip: allowFlip() }],
       ], `Attached card ${dcCardId} to ${dcTargetId} (${side})`);
     },
 

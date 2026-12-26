@@ -142,6 +142,18 @@
     text-decoration: none;
   }
   
+  /* A row whose label may wrap: grows to fit it instead of keeping the fixed
+     height, which let a second line spill over the next row. */
+  .menu-item.menu-item-wrap {
+    height: auto;
+    min-height: 4dvh;
+    line-height: 1.25;
+  }
+  .menu-item.menu-item-wrap .icon-right {
+    flex-shrink: 0;
+    padding-left: 0.5rem;
+  }
+
   .menu-item .icon-button {
     margin-right: 0.5rem;
   }
@@ -178,4 +190,34 @@
   .dropdown {
   
     transition: height var(--speed) ease;
+  }
+
+  /* Mobile buttons (token steppers, the Gesture Guide, the hotkey bar),
+     in the colours of the game's own controls. */
+  .mobile-sheet-button {
+    background-color: #374151;
+    transition: background-color 120ms ease-out;
+  }
+  .mobile-sheet-button:hover {
+    background-color: #4b5563;
+  }
+  .mobile-sheet-button:active {
+    background-color: #2d3748;
+  }
+
+  /* Mobile deck builder (DeckbuilderModal): one pane at a time, full width,
+     instead of the desktop's 20% / 20% / 60% columns. */
+  .deckbuilder-mobile > div {
+    width: 100% !important;
+    max-width: 100%;
+  }
+
+  /* Mobile radial menu (MobileRadialMenu): it opens on press, so fade it in
+     after a beat; a quick tap on the table barely shows it. */
+  .mobile-radial-in {
+    animation: mobile-radial-in 140ms ease-out 70ms both;
+  }
+  @keyframes mobile-radial-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
   }

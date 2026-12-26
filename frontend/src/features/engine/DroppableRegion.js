@@ -107,7 +107,7 @@ export const DroppableRegion = React.memo(({
     <Droppable
       droppableId={region.id}
       key={groupId}
-      isDropDisabled={false}
+      isDropDisabled={!!region.dropDisabled}
       isCombineEnabled={false}
       layerIndex={region.layerIndex || 0}
       metadata={region}

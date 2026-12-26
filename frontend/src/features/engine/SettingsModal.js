@@ -17,6 +17,8 @@ import store from "../../store";
 import { useIsHost } from "./hooks/useIsHost";
 import { Z_INDEX, hasSupportedImageExtension } from "./functions/common";
 import { ToggleSwitch } from "./AutomationModal";
+import { useMobileUISettings, useSetMobileUI } from "./hooks/useMobileUI";
+import { openGestureGuide } from "./MobileGestureGuide";
 
 // Move to another file, use this to set the default falues in playerUiSlice
 export const uiSettings = {
@@ -37,7 +39,9 @@ export const uiSettings = {
     "id": "touchMode",
     "label": "touchMode",
     "type": "boolean",
-    "default": false
+    "default": false,
+    // Now "Mobile UI v1", switched in This device (above), which sets this.
+    "hidden": true
   },
   "rendererEngine": {
     "id": "rendererEngine",
@@ -97,7 +101,7 @@ export const SettingsModal = React.memo(({}) => {
             zIndex: Z_INDEX.Modal
           },
           content: {
-            width: "800px",
+            width: "min(800px, 96vw)",
             maxHeight: "95dvh",
             overflowY: "auto",
           }
@@ -116,6 +120,45 @@ export const SettingsModal = React.memo(({}) => {
       </ReactModal>  
     )
 })
+
+// Settings that belong to this device rather than the account, so they apply
+// immediately and are not saved to the profile (see functions/mobileLayout.js).
+// Mobile UI (see hooks/useMobileUI): available when the game has a mobile layout.
+const DeviceSettings = () => {
+  const dispatch = useDispatch();
+  const { on: mobileUI, hasLayout: hasMobileLayout } = useMobileUISettings();
+  const setMobileUI = useSetMobileUI();
+  return (
+    <div className="mb-3">
+      <h2 className="mb-1">This device</h2>
+      <div className="text-sm text-gray-300 mb-1">Saved on this device only, and applied right away.</div>
+      <div className="flex items-center justify-between rounded bg-gray-700 px-3 py-2">
+        <div className="pr-3">
+          <div className={hasMobileLayout ? "" : "text-gray-400"}>Mobile UI</div>
+          <div className="text-xs text-gray-300">
+            {hasMobileLayout
+              ? "A portrait, phone-first table that shows one player's board at a time."
+              : "Not available for this game yet: its developer hasn't defined a mobile layout."}
+          </div>
+        </div>
+        {hasMobileLayout && <ToggleSwitch checked={mobileUI} onChange={(newValue) => setMobileUI(newValue)}/>}
+      </div>
+      {mobileUI && hasMobileLayout &&
+        <div className="flex items-center justify-between rounded bg-gray-700 px-3 py-2 mt-1">
+          <div className="pr-3">
+            <div>Gesture Guide</div>
+            <div className="text-xs text-gray-300">How to play the mobile table with your fingers.</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => { dispatch(setShowModal(null)); openGestureGuide(); }}
+            className="flex-shrink-0 rounded-md bg-gray-600 px-3 py-1 text-sm font-semibold text-gray-100 hover:bg-gray-500">
+            Open
+          </button>
+        </div>}
+    </div>
+  );
+}
 
 const ModalContent = () => {
   const dispatch = useDispatch();
@@ -302,6 +345,7 @@ const ModalContent = () => {
 
   return(
     <div className="text-white">
+      <DeviceSettings/>
       <h2 className="mb-1">{siteL10n("uiPreferences")}</h2>
       {description("uiPreferencesDescription")}
       <SettingModalTable settings={uiSettings} currentKeyVals={currentUiKeyVals} defaultKeyVals={defaultUiKeyVals} setCurrentFunction={setCurrentUiKeyVals} setDefaultFunction={setDefaultUiKeyVals} l10n={siteL10n}/>
@@ -339,6 +383,7 @@ const SettingModalTable = React.memo(({settings, currentKeyVals, defaultKeyVals,
         </tr>
         {Object.keys(settings).reduce((rows, propertyId, index) => {
           const settingObj = settings[propertyId];
+          if (settingObj.hidden) return rows;
           if (settingObj.visibleWhen) {
             const visible = Object.entries(settingObj.visibleWhen).every(([k, v]) => currentKeyVals[k] === v);
             if (!visible) return rows;

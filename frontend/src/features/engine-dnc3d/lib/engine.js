@@ -8,6 +8,9 @@ import { playFlipSound, playPickupSound, playDropSound } from './sound';
 
 // Marker classes on the card the attach gesture is currently targeting.
 const ATTACH_HOVER_CLASSES = ATTACH_DIRECTIONS.map(dir => `dnc3d-attach-hover-${dir}`);
+// A fling's speed is measured over the last this-many ms of the drag, so a
+// drag that slows to a stop before release isn't one.
+const FLING_WINDOW_MS = 100;
 
 // Applies a game-definition region `style` CSS object (mirrors how TableRegion
 // spreads `region.style`) onto a region's outline element. Accepts both
@@ -56,6 +59,11 @@ function cssUrl(url) {
 // options.onCardClick     — callback(cardId, clientX, clientY) fired on click (no drag)
 // options.onCardContextMenu — callback(cardId, clientX, clientY) fired on right-click
 //                           (the native browser menu is suppressed over cards)
+// options.onCardQuickview — callback(cardIdOrNull, clientX, clientY): a finger held
+//                           still on a card (QUICKVIEW_HOLD_MS) starts a quickview
+//                           instead of a drag; it is then called on every move with
+//                           the card under the finger (null between cards), and
+//                           with null on release, which opens no menu
 // options.onCardHover     — callback(cardId) fired on pointerenter
 // options.onCardHoverEnd  — callback(cardId) fired on pointerleave
 // options.onDragStart     — callback() fired when a drag gesture begins
@@ -63,6 +71,7 @@ function cssUrl(url) {
 // options.cardDefaultH    — card height in cardSize units (e.g. 1.0); default 1.0
 // options.cardDefaultW    — card width  in cardSize units (e.g. 0.72); default 0.72
 // options.zoomFactor      — user zoom setting as a multiplier; default 1.0
+// options.cardUnitPx      — fn() → pixels per cardSize unit; default 1dvh
 // options.touchMode       — true on a touchscreen: hover-gated affordances become
 //                           tap-driven / always-on (see setTouchMode)
 // options.resolveSideImage — callback(dcCard, sideName) → {src, default} image
@@ -94,6 +103,7 @@ export function createDnc3DEngine(options = {}) {
   const onLookUnder      = options.onLookUnder      || null;
   const onCardClick    = options.onCardClick    || null;
   const onCardContextMenu = options.onCardContextMenu || null;
+  const onCardQuickview   = options.onCardQuickview   || null;
   const onCardHover         = options.onCardHover         || null;
   const onCardHoverEnd      = options.onCardHoverEnd      || null;
   const onCardHoverTopBottom = options.onCardHoverTopBottom || null;
@@ -107,6 +117,31 @@ export function createDnc3DEngine(options = {}) {
   const _cardDefaultH       = options.cardDefaultH       || 1.0;
   const _cardDefaultW       = options.cardDefaultW       || 0.72;
   const _zoomFactor         = options.zoomFactor         || 1.0;
+  // Pixels per cardSize unit. Desktop layouts measure cards in dvh (1% of the
+  // viewport height), matching the 2D renderer. The mobile layout passes 1% of
+  // the table area's height instead (the space between its top and bottom
+  // bars), the same space its rows are fractions of — so cards fit their rows
+  // identically on any device, whatever its width.
+  const _cardUnitPx         = options.cardUnitPx         || (() => window.innerHeight / 100);
+  const _browseMidTable     = !!options.browseMidTable;
+  // options.dropBlocked(clientX, clientY) → true over screen areas a host draws
+  // over the table (the desktop piles drawer): a drop there lands nowhere,
+  // except on the host's own regions (liveGeometry) — not on whatever region
+  // lies behind.
+  const _dropBlocked        = options.dropBlocked || null;
+  // { regionId: px } — regions shifted sideways (see setRegionSlideX).
+  const _regionSlideX       = { ...(options.regionSlideX || {}) };
+  // Fling: callback(cardId, direction, speedPxPerSec, pointerType) → true if it
+  // ran an action (the drop is then skipped). Speed threshold in px per ms.
+  const onCardFling         = options.onCardFling || null;
+  const _flingMinSpeed      = (options.flingMinSpeed || 1000) / 1000;
+  // Card swipe: callback(cardId, 'up'|'down'), active while setCardSwipe(true).
+  const onCardSwipe         = options.onCardSwipe || null;
+  // Card slide (with card swipe on): a sideways drag on a card reports
+  // onCardSlide(cardId, phase, dx, rect) — phase 'start' | 'move' | 'end' |
+  // 'cancel', dx the drag's horizontal travel, rect the card's screen box.
+  const onCardSlide         = options.onCardSlide || null;
+  let _cardSwipeOn          = !!options.cardSwipe;
   const _tableBackgroundUrl = options.tableBackgroundUrl || null;
   const _playerN            = options.playerN            || null;
 
@@ -119,12 +154,12 @@ export function createDnc3DEngine(options = {}) {
 
   const layout = createLayout(state, projection, REGIONS);
   const {
-    initLayout, regionPx, layoutFan, layoutRow, layoutPile, pileSlot,
+    initLayout, regionPx, layoutFan, layoutRow, layoutPile, pileSlot, fanMinSpacingFrac,
     placeCardAt, layoutRegion, setAfterLayoutHook, setScrollOuter, setIndicatorEl, applyTokenHostRotation,
     findRegionAtPoint, insertStackAtIndex, moveCardToTilt, moveCardFromTilt, moveStackToTilt,
     animateCardTo, animateCardArc, tiltSpacePosOf, stackCardOffsets, stackBaseCardIds, stackPositionsAtAnchor,
     showInsertionIndicator, hideInsertionIndicator, clearScrollOuters,
-    rowTotalExtent,
+    rowTotalExtent, gridTotalExtent,
   } = layout;
 
   // ── Engine-level state ─────────────────────────────────────────────────────
@@ -264,6 +299,11 @@ export function createDnc3DEngine(options = {}) {
     const th = parseFloat(_tiltEl.style.height);
     const tp0 = screenToTableAtZ(clientX, clientY, 0, _tiltEl, _currentDeg);
     let region = findRegionAtPoint(tp0.x / tw * 100, tp0.y / th * 100);
+    // The Z=0 projection only identifies regions ON the table plane. A raised
+    // region appears shifted on screen, so this point's Z=0 projection can
+    // fall in a raised neighbour (two drawer piles stacked one above the
+    // other) — let raised regions be found by their on-screen box below.
+    if (region && (REGIONS[region].layerIndex || 0) > 0) region = null;
     let layer  = region ? (REGIONS[region].layerIndex || 0) : 0;
     let cx = tp0.x, cy = tp0.y;
     for (const [rid, r] of Object.entries(REGIONS)) {
@@ -278,6 +318,9 @@ export function createDnc3DEngine(options = {}) {
         const tp = screenToTableAtZ(clientX, clientY, layerZPx(cardHeightPx()) * li, _tiltEl, _currentDeg);
         cx = tp.x; cy = tp.y;
       }
+    }
+    if (region && !REGIONS[region]?.liveGeometry && _dropBlocked && _dropBlocked(clientX, clientY)) {
+      return { region: null, cx, cy };
     }
     return { region, cx, cy };
   }
@@ -297,7 +340,10 @@ export function createDnc3DEngine(options = {}) {
     const tiltW    = parseFloat(_tiltEl?.style.width)  || window.innerWidth;
     const cardH    = cardHeightPx();
     const heightPct = Math.min(88, (cardH / tiltH) * 100 * 1.15 + 3);
-    const topPct    = 100 - heightPct - 25;
+    // Mobile: the browse controls (Dnc3DHudBrowse) take most of a portrait
+    // table's lower half, so the fan sits around the middle of the table, its
+    // bottom edge just above them.
+    const topPct    = _browseMidTable ? Math.max(2, 50 - heightPct / 2) : 100 - heightPct - 25;
 
     // The scroll outer sits at translateZ(layerZPx(cardHeightPx()) * layerIndex) above the
     // tilt plane, plus the tilt plane itself is at z = y * sinA at the center Y of
@@ -320,7 +366,8 @@ export function createDnc3DEngine(options = {}) {
     const width       = Math.min(96, (maxCSSW / tiltW) * 100);
     const left        = (100 - width) / 2;
 
-    return { left, top: topPct, width, height: heightPct, type: 'fan', direction: 'horizontal', layerIndex };
+    return { left, top: topPct, width, height: heightPct, type: 'fan', direction: 'horizontal', layerIndex,
+             ...(_browseMidTable ? { minSpacingFrac: 0.5 } : {}) };
   }
 
   // ── Per-card dimension helpers ─────────────────────────────────────────────
@@ -331,7 +378,7 @@ export function createDnc3DEngine(options = {}) {
     if (_cardSize == null) return;
     const fw  = card.faceW || _cardDefaultW;
     const fh  = card.faceH || _cardDefaultH;
-    const dvh = window.innerHeight / 100;
+    const dvh = _cardUnitPx();
     const w = fw * _cardSize * _zoomFactor * dvh;
     const h = fh * _cardSize * _zoomFactor * dvh;
     card.cardEl.style.setProperty('--card-w', w + 'px');
@@ -365,8 +412,9 @@ export function createDnc3DEngine(options = {}) {
     // legacy tilt-fraction formula for sandbox/demo mode.
     if (_cardSize != null) {
       // 2D renderer sizes cards as face.height * cardSize * zoomFactor dvh.
-      // dvh = 1% of viewport height (same as CSS dvh unit).
-      const dvh = window.innerHeight / 100;
+      // dvh = 1% of viewport height (same as CSS dvh unit) — or the mobile
+      // layout's unit, see _cardUnitPx.
+      const dvh = _cardUnitPx();
       setCardDims(
         _cardDefaultW * _cardSize * _zoomFactor * dvh,
         _cardDefaultH * _cardSize * _zoomFactor * dvh,
@@ -434,10 +482,11 @@ export function createDnc3DEngine(options = {}) {
     const rp   = regionPx(regionId);
     const vert = r.direction === 'vertical';
     if (r.type === 'row') return rowTotalExtent(regionId);
+    if (r.type === 'fan' && r.grid) return Math.max(rp.h, gridTotalExtent(regionId));
     if (r.type === 'fan') {
       const dim        = vert ? ch : cw;
       const size       = vert ? rp.h : rp.w;
-      const minSpacing = dim * 0.20;
+      const minSpacing = dim * fanMinSpacingFrac(regionId);
       if (n > 1 && (size - dim) / (n - 1) < minSpacing) return (n - 1) * minSpacing + dim;
       return size;
     }
@@ -1022,6 +1071,10 @@ export function createDnc3DEngine(options = {}) {
   // in the gap between two different thresholds would either do nothing or
   // both drop AND open the menu. Fingers wobble far more than a cursor, so
   // touch gets a wider deadzone; without it, ordinary taps register as drags.
+  // How long a finger must rest on a card, without moving past dragThreshold,
+  // to start a quickview (onCardQuickview).
+  const QUICKVIEW_HOLD_MS = 400;
+
   function dragThreshold(e) {
     const base = Math.min(window.innerWidth, window.innerHeight) * 0.005;
     return e?.pointerType === 'touch' ? base * 3 : base;
@@ -1080,7 +1133,8 @@ export function createDnc3DEngine(options = {}) {
   function createCard(tiltEl, cardInfo) {
     const { id: i, frontImageUrl, frontImageUrlDefault = null,
             backImageUrl, backImageUrlDefault = null, frontSide = 'A', backSide = 'B',
-            angle = 0, faceW = null, faceH = null, borderColor = null, hasAbility = false } = cardInfo;
+            angle = 0, faceW = null, faceH = null, borderColor = null, hasAbility = false,
+            gameRotation = 0 } = cardInfo;
     const color = COLORS[i % COLORS.length];
 
     const liftEl = document.createElement('div');
@@ -1091,7 +1145,7 @@ export function createDnc3DEngine(options = {}) {
     cardEl._angle               = angle;
     cardEl._animating           = false;
     cardEl._layoutRotation      = 0;
-    cardEl._gameRotation        = 0;
+    cardEl._gameRotation        = gameRotation;
     cardEl._rotTransId          = null;
     cardEl._peeking             = false;
     cardEl._triggeredTimestamp  = null;
@@ -1203,7 +1257,7 @@ export function createDnc3DEngine(options = {}) {
     liftEl.style.zIndex    = i + 1;
     liftEl.style.transform = `translateZ(${BASE_LIFT}px)`;
     cardEl._heightScale    = cardHeightScaleForTilt(_currentDeg);
-    cardEl.style.transform = cardTransform(angle, 0, 1, 0, cardEl._heightScale);
+    cardEl.style.transform = cardTransform(angle, gameRotation, 1, 0, cardEl._heightScale);
 
     tiltEl.appendChild(liftEl);
 
@@ -1250,6 +1304,9 @@ export function createDnc3DEngine(options = {}) {
     liftEl.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      // A touch long-press fires contextmenu (Android): with quickview on,
+      // holding a finger on a card is the quickview, not the menu.
+      if (onCardQuickview && (e.pointerType === 'touch' || quickviewOn || qvTimer)) return;
       if (onCardContextMenu) onCardContextMenu(i, e.clientX, e.clientY);
     });
     // Hover ("active") detection lives on cardEl, not liftEl, so the hit region
@@ -1303,7 +1360,10 @@ export function createDnc3DEngine(options = {}) {
       if (onCardHover && !isTouchEvent(e)) onCardHover(i, e.clientX);
     };
     const endCardHover = (e) => {
-      if (e && topCardElAt(e.clientX, e.clientY) === cardEl) return;
+      // A finger's pointerout comes on release, still over the card; it hovers
+      // nothing once lifted, and no later event would clear the glow (which the
+      // tap's menu sheet then leaves behind on the table).
+      if (e && !isTouchEvent(e) && topCardElAt(e.clientX, e.clientY) === cardEl) return;
       if (!cardEl.classList.contains('dnc3d-card-hovered')) return;
       cardEl.classList.remove('dnc3d-card-hovered');
       syncAbilityBtn(card);
@@ -1378,12 +1438,36 @@ export function createDnc3DEngine(options = {}) {
     let grabOffScreenX = 0, grabOffScreenY = 0;
     let startX = 0, startY = 0;
     let isDragging = false;
+    // Touch pan: a finger swiped along a scrollable row/fan (e.g. the browse
+    // fan) scrolls it rather than picking the card up. See tryStartTouchPan.
+    let panRegionId = null, panStartOff = 0, panMaxScroll = 0, panVertical = false;
+    // Card swipe (setCardSwipe on): a vertical swipe on the card reports
+    // onCardSwipe(up/down) instead of picking the card up.
+    let swipeGesture = false;
+    let slideGesture = false;
+    // Quickview (onCardQuickview): a finger held still on the card for
+    // QUICKVIEW_HOLD_MS. qvTimer is pending until then; moving past the drag
+    // threshold first cancels it, so drags, swipes and pans start as before.
+    let qvTimer = null, quickviewOn = false, qvLastX = 0, qvLastY = 0;
+    const reportQuickview = (x, y) => {
+      const el = topCardElAtPoint(x, y);
+      const under = el ? cards.find(c => c.cardEl === el) : null;
+      onCardQuickview(under ? under.id : null, x, y);
+    };
+    const cancelQuickviewTimer = () => { if (qvTimer) { clearTimeout(qvTimer); qvTimer = null; } };
+    // Recent pointer positions during a drag, for fling detection at release.
+    let flingSamples = [];
     // The pointer startDragFn armed, or null when no gesture is in flight.
     // liftEl's pointerup listener sees every release over the card, including
     // ones startDragFn declined (a right-click, now that secondary buttons are
     // filtered out) — those must not run endDrag's cleanup or fire a click off
     // the previous gesture's startX/startY.
     let activePointerId = null;
+    // A second finger landing mid-drag (a two-finger swipe across the table,
+    // a pinch): the drag is abandoned and the card goes home, as if dropped
+    // outside every region, rather than landing wherever the first finger was.
+    let multiTouchAbort = false;
+    const onSecondTouch = (te) => { if (te.touches && te.touches.length >= 2) multiTouchAbort = true; };
     let prevDragX = 0;
     let dragTiltAngle = 0;
     let dragZ = i + 1;
@@ -1416,9 +1500,28 @@ export function createDnc3DEngine(options = {}) {
       if (!isPrimaryButton(e)) return;
       e.preventDefault();
       activePointerId = e.pointerId;
+      multiTouchAbort = false;
+      if (e.pointerType === 'touch') window.addEventListener('touchstart', onSecondTouch, true);
       startX = e.clientX;
       startY = e.clientY;
       isDragging = false;
+      swipeGesture = false;
+      slideGesture = false;
+      cancelQuickviewTimer();
+      quickviewOn = false;
+      if (onCardQuickview && e.pointerType === 'touch') {
+        const pid = e.pointerId;
+        qvLastX = e.clientX; qvLastY = e.clientY;
+        qvTimer = setTimeout(() => {
+          qvTimer = null;
+          if (activePointerId !== pid || isDragging || swipeGesture || slideGesture || panRegionId !== null) return;
+          quickviewOn = true;
+          cardEl.classList.remove('dnc3d-card-hovered');
+          syncAbilityBtn(card);
+          reportQuickview(qvLastX, qvLastY);
+        }, QUICKVIEW_HOLD_MS);
+      }
+      flingSamples = [];
       dragStack  = null;
       dragStackCards = [];
 
@@ -1444,8 +1547,60 @@ export function createDnc3DEngine(options = {}) {
       if (!liftEl.hasPointerCapture(e.pointerId)) return;
       const dx = e.clientX - startX;
       const dy = e.clientY - startY;
+      qvLastX = e.clientX; qvLastY = e.clientY;
+      if (quickviewOn) { reportQuickview(e.clientX, e.clientY); return; }
 
+      // An ongoing touch pan: scroll the region with the finger, nothing else.
+      if (panRegionId !== null) {
+        const off = Math.min(Math.max(panStartOff - (panVertical ? dy : dx), 0), panMaxScroll);
+        const rs  = regionState[panRegionId];
+        if (rs && Math.abs((rs.scrollOffset || 0) - off) > 0.5) {
+          rs.scrollOffset = off;
+          const s = sentinelEls[panRegionId];
+          if (s) {
+            s._syncing = true;
+            if (panVertical) s.el.scrollTop = off; else s.el.scrollLeft = off;
+          }
+          layoutRegion(panRegionId, null, true);
+          updateScrollArrows(panRegionId);
+        }
+        return;
+      }
+
+      if (swipeGesture) return;
+      if (slideGesture) { onCardSlide(card.id, 'move', dx, null); return; }
       if (!isDragging && Math.hypot(dx, dy) >= dragThreshold(e)) {
+        cancelQuickviewTimer();
+        if (_cardSwipeOn && onCardSwipe && Math.abs(dy) > Math.abs(dx)) {
+          swipeGesture = true;
+          return;
+        }
+        if (_cardSwipeOn && onCardSlide && Math.abs(dx) >= Math.abs(dy)) {
+          slideGesture = true;
+          onCardSlide(card.id, 'start', dx, cardEl.getBoundingClientRect());
+          return;
+        }
+        // On a touchscreen there's no scroll wheel and the arrows are small, so a
+        // swipe along a region that overflows (the browse fan, a long hand)
+        // scrolls it. Moving across the region's axis — pulling a card up out of
+        // a horizontal fan — still picks the card up.
+        if (e.pointerType === 'touch') {
+          const r = REGIONS[card.regionId];
+          if (r && (r.type === 'row' || r.type === 'fan')) {
+            const vert = r.direction === 'vertical';
+            const along = vert ? Math.abs(dy) : Math.abs(dx);
+            const across = vert ? Math.abs(dx) : Math.abs(dy);
+            const rp = regionPx(card.regionId);
+            const maxScroll = Math.max(0, scrollTotalExtent(card.regionId) - (vert ? rp.h : rp.w));
+            if (along > across && maxScroll > 0) {
+              panRegionId  = card.regionId;
+              panStartOff  = regionState[card.regionId]?.scrollOffset || 0;
+              panMaxScroll = maxScroll;
+              panVertical  = vert;
+              return;
+            }
+          }
+        }
         if (!isTopPileCard(card)) return; // non-top pile cards are not draggable
         isDragging = true;
         _isDragging = true;
@@ -1498,6 +1653,12 @@ export function createDnc3DEngine(options = {}) {
       }
 
       if (!isDragging) return;
+
+      if (onCardFling) {
+        const now = performance.now();
+        flingSamples.push({ x: e.clientX, y: e.clientY, t: now });
+        while (flingSamples.length > 2 && now - flingSamples[0].t > FLING_WINDOW_MS) flingSamples.shift();
+      }
 
       const Z_current   = BASE_LIFT + card.liftPx;
       const tp          = screenToTableAtZ(e.clientX - grabOffScreenX, e.clientY - grabOffScreenY, Z_current, _tiltEl, _currentDeg);
@@ -1669,14 +1830,48 @@ export function createDnc3DEngine(options = {}) {
             const cardPos  = tiltSpacePosOf(targetCard);
             const cardLeft = cardPos.left;
             const cardTop  = cardPos.top;
+            const labelEl = _attachTargetIconEl.querySelector('.dnc3d-attach-label');
+            // Populate the grow-out label: "Attach to" / <card name> / (side).
+            // The name is the stack's parent (base) card, not the edge card the
+            // icon sits next to.
+            if (labelEl) {
+              const parentCardId = stacks[newHoverAttachStackId]?.cardIds?.[0];
+              const name = (getCardName && parentCardId != null) ? (getCardName(parentCardId) || '') : '';
+              labelEl.querySelector('.dnc3d-attach-label-name').textContent = name;
+              labelEl.querySelector('.dnc3d-attach-label-side').textContent = `(${newHoverAttachSide})`;
+            }
             // The icon sits on the edge the attachment will land against — the
             // card's center for a behind-attach, which has no edge of its own.
-            const edgeX = newHoverAttachSide === 'left'  ? cardLeft
+            let edgeX = newHoverAttachSide === 'left'  ? cardLeft
                         : newHoverAttachSide === 'right' ? cardLeft + cw
                         : cardLeft + cw / 2;
-            const edgeYTilt = newHoverAttachSide === 'top'    ? cardTop
+            let edgeYTilt = newHoverAttachSide === 'top'    ? cardTop
                             : newHoverAttachSide === 'bottom' ? cardTop + ch
                             : cardTop + ch / 2;
+            // A finger covers the card it's over, and the target edge with
+            // it: on a touch drag, float the icon and its label above the
+            // dragged card instead, centred on the finger and grown to the
+            // right, kept on the table.
+            const touchDrag = e.pointerType === 'touch';
+            if (touchDrag) {
+              labelEl?.classList.remove('dnc3d-attach-label-out-left');
+              labelEl?.classList.add('dnc3d-attach-label-out-right');
+              _attachTargetIconEl.style.fontSize = (iconSize * 0.22) + 'px';
+              // The label's inner half hides behind the disc.
+              const totalW = iconSize / 2 + (labelEl?.offsetWidth || 0);
+              let dragTop = Infinity;
+              dragStackCards.forEach(c => {
+                const r = c?.liftEl?.getBoundingClientRect();
+                if (r?.height) dragTop = Math.min(dragTop, r.top);
+              });
+              const topTp = Number.isFinite(dragTop)
+                ? screenToTableAtZ(e.clientX, dragTop, 0, _tiltEl, _currentDeg).y
+                : cy - ch;
+              const margin = iconSize * 0.15;
+              const left = Math.max(margin, Math.min(tw - totalW - margin, cx - totalW / 2));
+              edgeX     = left + iconSize / 2;
+              edgeYTilt = Math.max(iconSize / 2 + margin, topTp - iconSize / 2 - margin);
+            }
             const iconZ = (dragStackCards[0]?.liftPx ?? 0) + window.innerHeight * 0.02;
 
             const rad  = _currentDeg * Math.PI / 180;
@@ -1695,21 +1890,15 @@ export function createDnc3DEngine(options = {}) {
             // Font scales with the icon so the label reads consistently at any zoom.
             _attachTargetIconEl.style.fontSize  = (iconSize * 0.22) + 'px';
 
-            // Populate the grow-out label: "Attach to" / <card name> / (side).
-            // The name is the stack's parent (base) card, not the edge card the
-            // icon sits next to.
-            const labelEl = _attachTargetIconEl.querySelector('.dnc3d-attach-label');
             if (labelEl) {
-              const parentCardId = stacks[newHoverAttachStackId]?.cardIds?.[0];
-              const name = (getCardName && parentCardId != null) ? (getCardName(parentCardId) || '') : '';
-              labelEl.querySelector('.dnc3d-attach-label-name').textContent = name;
-              labelEl.querySelector('.dnc3d-attach-label-side').textContent = `(${newHoverAttachSide})`;
               // Grow away from the card edge: the icon sits on the card's `side`
               // edge, so a left-attach grows further left and everything else
               // (right, and the top/bottom/behind icons centered over the card)
               // grows to the right.
-              labelEl.classList.toggle('dnc3d-attach-label-out-left',  newHoverAttachSide === 'left');
-              labelEl.classList.toggle('dnc3d-attach-label-out-right', newHoverAttachSide !== 'left');
+              if (!touchDrag) {
+                labelEl.classList.toggle('dnc3d-attach-label-out-left',  newHoverAttachSide === 'left');
+                labelEl.classList.toggle('dnc3d-attach-label-out-right', newHoverAttachSide !== 'left');
+              }
             }
             _attachTargetIconEl.classList.add('dnc3d-is-visible');
           }
@@ -1817,9 +2006,42 @@ export function createDnc3DEngine(options = {}) {
       // Ignore releases from a pointer this card never armed (see activePointerId).
       if (activePointerId === null || (e && e.pointerId !== activePointerId)) return;
       activePointerId = null;
+      window.removeEventListener('touchstart', onSecondTouch, true);
+      if (multiTouchAbort) cancelled = true;
       // releasePointerCapture throws if the pointer isn't captured, which is the
       // normal case for pointercancel (the browser released it already).
       if (liftEl.hasPointerCapture(e.pointerId)) liftEl.releasePointerCapture(e.pointerId);
+      cancelQuickviewTimer();
+      if (quickviewOn) {
+        quickviewOn = false;
+        onCardQuickview(null, e.clientX, e.clientY);
+        const blockClick = (ce) => { ce.stopPropagation(); window.removeEventListener('click', blockClick, true); };
+        window.addEventListener('click', blockClick, true);
+        setTimeout(() => window.removeEventListener('click', blockClick, true), 400);
+        return;
+      }
+      // A touch pan ends here: no drop, no click, no menu.
+      if (panRegionId !== null) {
+        panRegionId = null;
+        return;
+      }
+      // So does a card swipe, which reports its direction instead.
+      if (slideGesture) {
+        slideGesture = false;
+        onCardSlide(card.id, cancelled ? 'cancel' : 'end', e.clientX - startX, null);
+        const blockClick = (ce) => { ce.stopPropagation(); window.removeEventListener('click', blockClick, true); };
+        window.addEventListener('click', blockClick, true);
+        setTimeout(() => window.removeEventListener('click', blockClick, true), 400);
+        return;
+      }
+      if (swipeGesture) {
+        swipeGesture = false;
+        if (!cancelled && onCardSwipe) onCardSwipe(card.id, (e.clientY - startY) < 0 ? 'up' : 'down');
+        const blockClick = (ce) => { ce.stopPropagation(); window.removeEventListener('click', blockClick, true); };
+        window.addEventListener('click', blockClick, true);
+        setTimeout(() => window.removeEventListener('click', blockClick, true), 400);
+        return;
+      }
       dragTiltAngle = 0;
       dragStackCards.forEach(c => {
         c.cardEl.classList.remove('dnc3d-dragging');
@@ -1846,12 +2068,38 @@ export function createDnc3DEngine(options = {}) {
         let dropSoundPlayed = false;
         const signalDrop = () => { if (!dropSoundPlayed) { dropSoundPlayed = true; playDropSound(); } };
 
+        // Fling: released while still moving fast. The plugin's action for that
+        // direction replaces the drop (onCardFling returns whether one ran), and
+        // the card takes the "missed every region" path below — it slides home,
+        // and the server's result (e.g. a discard) then moves it where it goes.
+        let flung = false, flingVx = 0, flingVy = 0;
+        // A drag abandoned for a second finger lands nowhere: it takes the
+        // "missed every region" path and slides home.
+        const missed = multiTouchAbort;
+        multiTouchAbort = false;
+        if (onCardFling && !cancelled) {
+          const now    = performance.now();
+          const recent = flingSamples.filter(s => now - s.t <= FLING_WINDOW_MS);
+          if (recent.length >= 2) {
+            const dt = Math.max(1, now - recent[0].t);
+            const vx = (e.clientX - recent[0].x) / dt;
+            const vy = (e.clientY - recent[0].y) / dt;
+            const speed = Math.hypot(vx, vy);   // px per ms
+            if (speed >= _flingMinSpeed) {
+              const direction = Math.abs(vx) > Math.abs(vy) ? (vx > 0 ? 'right' : 'left') : (vy > 0 ? 'down' : 'up');
+              flung = !!onCardFling(card.id, direction, speed * 1000, e.pointerType);
+              flingVx = vx; flingVy = vy;
+            }
+          }
+        }
+        flingSamples = [];
+
         const droppedStackCards  = [...dragStackCards];
         const droppedStack       = dragStack;
-        const droppedAttachSid   = hoverAttachStackId;
+        const droppedAttachSid   = (flung || missed) ? null : hoverAttachStackId;
         const droppedAttachSide  = hoverAttachSide;
         const droppedInsertIdx   = currentInsertIdx;
-        const droppedInsertRgn   = currentInsertRegion;
+        const droppedInsertRgn   = (flung || missed) ? null : currentInsertRegion;
 
         hideInsertionIndicator();
         _overlay.setInsertProbe(null);
@@ -1867,7 +2115,7 @@ export function createDnc3DEngine(options = {}) {
         // drawn on top rather than one an elevated panel merely covers.
         const _rawTargetRegion = hoverRegionAt(e.clientX, e.clientY).region;
         // Treat the browse home region as empty while it's being browsed.
-        const targetRegionId = (_rawTargetRegion === _browseGroupId) ? null : _rawTargetRegion;
+        const targetRegionId = (flung || missed || _rawTargetRegion === _browseGroupId) ? null : _rawTargetRegion;
 
         function liftDown(dur, cb, targets = null, options = {}) {
           const { wiggleXPx = 0, wiggleYPx = 0, settleProgressAt = 1, deferZIndex = false } = options;
@@ -1919,8 +2167,46 @@ export function createDnc3DEngine(options = {}) {
           });
         }
 
+        // ── Priority 0: Fling ─────────────────────────────────────────────────
+        // The card carries on in the fling's direction, slowing to a stop, and
+        // settles there — no snap back home. The plugin's action (already sent)
+        // decides where it really goes; when the server's state arrives,
+        // reconcile moves it on from wherever it came to rest. If that action
+        // leaves the card where it was, it slides home after a short wait
+        // rather than being stranded mid-table.
+        if (flung) {
+          const homeRegionId = cards[droppedStack.cardIds[0]]?.regionId;
+          const glideDur = scaleDuration(240);
+          // Distance covered while easing out from the release velocity.
+          const glideX = flingVx * glideDur * 0.4;
+          const glideY = flingVy * glideDur * 0.4;
+          const fromPos = droppedStackCards.map(c => ({
+            left: parseFloat(c.liftEl.style.left) || 0,
+            top:  parseFloat(c.liftEl.style.top)  || 0,
+          }));
+          const glideStart = performance.now();
+          (function glideFrame(now) {
+            const t  = Math.min((now - glideStart) / glideDur, 1);
+            const ef = easeOut(t);
+            droppedStackCards.forEach((c, idx) => {
+              c.liftEl.style.left = (fromPos[idx].left + glideX * ef) + 'px';
+              c.liftEl.style.top  = (fromPos[idx].top  + glideY * ef) + 'px';
+            });
+            if (t < 1) {
+              requestAnimationFrame(glideFrame);
+              return;
+            }
+            liftDown(180, () => {
+              const c0 = droppedStackCards[0];
+              setTimeout(() => {
+                if (!cards[c0.id] || c0.regionId !== homeRegionId || c0.cardEl._animating) return;
+                if (homeRegionId) layoutRegion(homeRegionId);
+              }, 1500);
+            });
+          })(performance.now());
+
         // ── Priority 1: Attach gesture ────────────────────────────────────────
-        if (droppedAttachSid !== null && stacks[droppedAttachSid]) {
+        } else if (droppedAttachSid !== null && stacks[droppedAttachSid]) {
           const targetStack  = stacks[droppedAttachSid];
           const targetParent = cards[targetStack.cardIds[0]];
           const targetRegion = targetParent.regionId;
@@ -2171,22 +2457,28 @@ export function createDnc3DEngine(options = {}) {
             if (myPositions.length > 0) {
               const slideDur   = scaleDuration(200);
               const slideStart = performance.now();
-              const fromPos    = droppedStackCards.map(c => ({
+              // Keyed by card id, holding the dragged card objects themselves:
+              // the engine can be rebuilt mid-slide (e.g. the drag emptied its
+              // source group), which empties `cards`, so don't look cards up
+              // again per frame.
+              const fromById = new Map(droppedStackCards.map(c => [c.id, {
+                card: c,
                 left: parseFloat(c.liftEl.style.left),
                 top:  parseFloat(c.liftEl.style.top),
-              }));
-              const startLift  = droppedStackCards.map(c => c.liftPx);
+                lift: c.liftPx,
+              }]));
 
               (function slideFrame(now) {
                 const t  = Math.min((now - slideStart) / slideDur, 1);
                 const ef = easeOut(t);
-                myPositions.forEach((myPos, idx) => {
-                  const c    = cards[myPos.cardId];
-                  const from = fromPos[idx];
+                myPositions.forEach((myPos) => {
+                  const from = fromById.get(myPos.cardId);
+                  const c    = from?.card;
+                  if (!c?.liftEl) return;
                   c.liftEl.style.left = (from.left + (myPos.left - from.left) * ef) + 'px';
                   c.liftEl.style.top  = (from.top  + (myPos.top  - from.top)  * ef) + 'px';
                   const glideZ = (myPos.stackZ ?? 0) + approachZ;
-                  c._setLiftVisuals(startLift[idx] + (glideZ - startLift[idx]) * ef);
+                  c._setLiftVisuals(from.lift + (glideZ - from.lift) * ef);
                 });
                 if (t < 1) {
                   card.layoutAnimId = requestAnimationFrame(slideFrame);
@@ -2194,8 +2486,8 @@ export function createDnc3DEngine(options = {}) {
                   card.layoutAnimId = null;
                   let done = 0;
                   signalDrop(); // play the drop sound as the descent begins
-                  droppedStackCards.forEach((c, idx) => {
-                    const myPos      = myPositions[idx];
+                  droppedStackCards.forEach((c) => {
+                    const myPos      = myPositions.find(p => p.cardId === c.id);
                     const stackZ     = myPos?.stackZ ?? 0;
                     const liftTarget = c.liftPx >= stackZ ? stackZ : 0;
                     c._animateLift(liftTarget, 200, easeIn, () => {
@@ -2330,7 +2622,7 @@ export function createDnc3DEngine(options = {}) {
                   const ef = easeOut(t);
                   fromPos.forEach(f => {
                     const tgt = targetMap.get(f.id);
-                    if (!tgt) return;
+                    if (!tgt?.card?.liftEl) return;
                     tgt.card.liftEl.style.left = (f.left + (tgt.left - f.left) * ef) + 'px';
                     tgt.card.liftEl.style.top  = (f.top  + (tgt.top  - f.top)  * ef) + 'px';
                   });
@@ -2423,6 +2715,20 @@ export function createDnc3DEngine(options = {}) {
       const clickDy = e.clientY - startY;
       if (!cancelled && Math.hypot(clickDx, clickDy) < dragThreshold(e) && onCardClick) {
         onCardClick(card.id, e.clientX, e.clientY);
+        // A finger tap's synthesized click doesn't land on this card: it
+        // targets the region scroll outer behind it, slips past liftEl's click
+        // stopPropagation, and reaches React's root listener as a table click —
+        // closing the card menu this tap just opened. Swallow that one click
+        // (same fix as the token arrows below). The timeout drops the guard if
+        // the browser never sends one, so it can't eat a later, real click.
+        if (e.pointerType === 'touch') {
+          const blockClick = (ce) => {
+            ce.stopPropagation();
+            window.removeEventListener('click', blockClick, true);
+          };
+          window.addEventListener('click', blockClick, true);
+          setTimeout(() => window.removeEventListener('click', blockClick, true), 400);
+        }
       }
     }
 
@@ -2461,7 +2767,7 @@ export function createDnc3DEngine(options = {}) {
 
 
     Object.entries(REGIONS).forEach(([id, r]) => {
-      if (r.type !== 'row' && r.type !== 'fan') return;
+      if (r.type !== 'row' && r.type !== 'fan' && !r.liveGeometry) return;
       const el = document.createElement('div');
       el.className = 'dnc3d-region-scroll-outer';
       if (r.layerIndex > 0) el.style.transform = `translateZ(${layerZPx(cardHeightPx()) * r.layerIndex}px)`;
@@ -2532,6 +2838,9 @@ export function createDnc3DEngine(options = {}) {
       outline.style.top    = r.top    + '%';
       outline.style.width  = r.width  + '%';
       outline.style.height = r.height + '%';
+      // hideLabel: a region whose host draws its own name and buttons (the
+      // desktop hidden piles drawer) — no label strip, icons or count badge.
+      if (r.hideLabel) outline.classList.add('dnc3d-region-bare');
       // Wrapper for the label + icon strip, so the two can be laid out as one
       // vertical stack when the icons are pinned open (see applyAlwaysIcons).
       const strip = document.createElement('div');
@@ -2571,7 +2880,7 @@ export function createDnc3DEngine(options = {}) {
         // Appended to tiltEl (not the outline) so it shares the cards' 3D space
         // and isn't clipped by the outline; positioned + raised in Z on hover.
         const count = document.createElement('span');
-        count.className = 'dnc3d-region-count';
+        count.className = 'dnc3d-region-count' + (r.hideLabel ? ' dnc3d-region-bare' : '');
         count.textContent = '0';
         tiltEl.appendChild(count);
         regionCountEls[id] = count;
@@ -2579,7 +2888,7 @@ export function createDnc3DEngine(options = {}) {
       tiltEl.appendChild(outline);
       regionOutlineEls[id] = outline;
 
-      if (r.type !== 'row' && r.type !== 'fan') return;
+      if (r.type !== 'row' && r.type !== 'fan' && !r.liveGeometry) return;
       const el = document.createElement('div');
       el.className = 'dnc3d-region-scroll-sentinel';
       if (r.direction === 'vertical') el.classList.add('dnc3d-region-scroll-sentinel--vertical');
@@ -3187,6 +3496,10 @@ export function createDnc3DEngine(options = {}) {
     // Apply the two "always show" user settings to the freshly-built region DOM.
     applyAlwaysIcons();
     refreshPileCounts();
+
+    // Regions created already slid aside (e.g. the mobile hidden-piles drawer,
+    // built off-screen and then slid in) must be there before the first paint.
+    setRegionSlideX(_regionSlideX, 0);
 
     // ── Cleanup ──────────────────────────────────────────────────────────────
     return function cleanup() {
@@ -4015,6 +4328,7 @@ export function createDnc3DEngine(options = {}) {
             const fromTop     = parseFloat(card.liftEl.style.top)  || 0;
             const oldRegionId = card.regionId;
             moveStackToRegion(card.stackId, destGroupId);
+            syncStackSlide(stacks[card.stackId], scaleDuration(GROW + FLIP - 2 * OVERLAP));
             // Match the backend's ordering before computing slots, so the stack
             // flies to its real slot rather than the appended end (e.g. undoing a
             // shuffle-into-deck returns the card to its original row position).
@@ -4191,6 +4505,9 @@ export function createDnc3DEngine(options = {}) {
               }
             }
           }
+          // Into (or out of) a slid-aside region: a revealed card is there at
+          // once, a flying one slides with its flight.
+          syncStackSlide(stacks[card.stackId], wasHidden ? 0 : scaleDuration(360));
           if (oldRegionId && oldRegionId !== expectedGroupId) layoutRegion(oldRegionId);
         } else if (card.regionId && card.regionId !== '_browse') {
           // The card moved into a region this client doesn't render — lift its
@@ -4377,6 +4694,151 @@ export function createDnc3DEngine(options = {}) {
   // Called by the React layer when the touchMode user setting changes. Touch mode
   // is a live toggle (a user can flip it mid-game from Settings), so this
   // re-sweeps every hover-gated affordance instead of relying on init-time state.
+  // Slides whole regions — their fill, outline and every card in them —
+  // sideways by px, optionally animated over `ms` (ease-out), without a
+  // re-init. map: { regionId: px }; a region left out (or 0) goes back to 0.
+  // Uses the CSS `translate` property, which composes with the `transform`
+  // the engine sets on these elements, so none of the engine's own
+  // positioning is disturbed. Drives the mobile hidden-piles drawer's piles,
+  // which slide with the drawer panel.
+  function slideEl(el, px, ms) {
+    if (!el) return;
+    // Nothing to do if it's already there. Besides saving work, this keeps a
+    // repeat of the current offset from (re)starting a transition: a region
+    // built already slid aside (init) and then handed the same offset again
+    // with a duration would animate in from 0, popping into place first.
+    // px: a number (sideways) or { x, y }.
+    const x = typeof px === 'object' && px ? (px.x || 0) : (px || 0);
+    const y = typeof px === 'object' && px ? (px.y || 0) : 0;
+    const key = `${x},${y}`;
+    if ((el._slideKey || '0,0') === key) return;
+    el._slideKey = key;
+    if (ms) {
+      if (el._slideTimer) { clearTimeout(el._slideTimer); el.style.transition = el._slideBaseTransition || ''; }
+      el._slideBaseTransition = el.style.transition;
+      el.style.transition = (el._slideBaseTransition ? el._slideBaseTransition + ', ' : '') + `translate ${ms}ms ease-out`;
+      el._slideTimer = setTimeout(() => {
+        el.style.transition = el._slideBaseTransition || '';
+        el._slideTimer = null;
+      }, ms + 50);
+    }
+    el.style.translate = (x || y) ? `${x}px ${y}px` : '';
+  }
+  // Gives a stack that has just changed region its new region's slide, over
+  // `ms` (the flight that carries it there): a card moving into a slid-aside
+  // region (a closed hidden-piles drawer) must end up where the region is
+  // drawn, not where it would be with the drawer open — and one leaving it
+  // slides back. Only cards on the table plane carry a slide themselves;
+  // cards in a scroll outer move with the outer (see setRegionSlideX).
+  function syncStackSlide(stack, ms = 0) {
+    stack?.cardIds.forEach(cid => {
+      const c = cards[cid];
+      if (!c?.liftEl || c.cardEl?.classList.contains('dnc3d-dragging')) return;
+      const px = (c.liftEl.parentElement === _tiltEl && c.regionId && _regionSlideX[c.regionId]) || 0;
+      slideEl(c.liftEl, px, ms);
+    });
+  }
+
+  function setRegionSlideX(map = {}, ms = 0) {
+    const next = { ...map };   // map may be _regionSlideX itself (init)
+    const ids = new Set([...Object.keys(_regionSlideX), ...Object.keys(next)]);
+    Object.keys(_regionSlideX).forEach(k => delete _regionSlideX[k]);
+    // A value is px sideways, or { x, y } (the desktop piles drawer scrolls
+    // its piles vertically this way, without a rebuild).
+    Object.entries(next).forEach(([k, v]) => {
+      if (typeof v === 'object' ? (v && (v.x || v.y)) : v) _regionSlideX[k] = v;
+    });
+    ids.forEach(id => {
+      const px = _regionSlideX[id] || 0;
+      [regionFillEls[id], regionOutlineEls[id], scrollOuterEls[id]].forEach(el => slideEl(el, px, ms));
+    });
+    Object.values(cards).forEach(c => {
+      // A card in hand stays under the pointer: its region sliding away
+      // (a drawer closing) mustn't carry it off.
+      if (c.cardEl?.classList.contains('dnc3d-dragging')) return;
+      // Cards laid out inside a region's scroll outer (rows, fans) move with
+      // it; translating them as well would move them twice as far.
+      if (c.liftEl && c.liftEl.parentElement !== _tiltEl) {
+        if (c.liftEl.style.translate) slideEl(c.liftEl, 0, ms);
+        return;
+      }
+      const px = (c.regionId && _regionSlideX[c.regionId]) || 0;
+      if (px || c.liftEl?.style.translate) slideEl(c.liftEl, px, ms);
+    });
+  }
+
+  // Move / resize a region in place ({left, top, width, height} in % of the
+  // table, as REGIONS holds them) and lay its cards out again, without the
+  // rebuild a new region set needs — so a card being dragged survives it.
+  // `ms` animates the cards there (0: jump).
+  // geo may also switch `type` ('pile' / 'fan') and `grid` in place (the
+  // region must have been built liveGeometry, which gives it a scroll outer
+  // either way). `ms` is the cards' cross-fade: they fade out, jump to the
+  // new layout and fade back in (0: just jump).
+  function setRegionGeometry(id, geo, ms = 300) {
+    const r = REGIONS[id];
+    if (!r || !geo) return;
+    const same = ['left', 'top', 'width', 'height'].every(k => geo[k] == null || Math.abs(r[k] - geo[k]) < 0.01)
+      && (geo.type == null || geo.type === r.type) && (geo.grid == null || !!geo.grid === !!r.grid) && (geo.direction == null || geo.direction === r.direction);
+    if (same) return;
+    const apply = () => {
+      ['left', 'top', 'width', 'height'].forEach(k => { if (geo[k] != null) r[k] = geo[k]; });
+      // A pile keeps its stacks in reverse (top card last, so it draws on
+      // top; see adapters/cards and reconcile), every other type in game
+      // order. Switching between the two converts the order — otherwise it
+      // stays reversed until the next game update re-sorts it, and the cards
+      // shuffle round then.
+      if (geo.type && (geo.type === 'pile') !== (r.type === 'pile') && regionState[id]) {
+        regionState[id].stackIds.reverse();
+      }
+      if (geo.type) r.type = geo.type;
+      if (geo.grid != null) r.grid = !!geo.grid;
+      // Scroll direction too (a spread scrolls vertically, its pile didn't),
+      // with the region's scroll sentinel to match.
+      if (geo.direction && geo.direction !== r.direction) {
+        r.direction = geo.direction;
+        sentinelEls[id]?.el.classList.toggle('dnc3d-region-scroll-sentinel--vertical', r.direction === 'vertical');
+      }
+      _relayoutRegionAfterGeometry(id);
+    };
+    const regionCards = Object.values(cards).filter(c => c.regionId === id && !c.cardEl.classList.contains('dnc3d-dragging'));
+    if (!ms || !regionCards.length) { apply(); return; }
+    const half = Math.max(60, Math.round(ms / 2));
+    regionCards.forEach(c => { c.liftEl.style.transition = `opacity ${half}ms ease`; c.liftEl.style.opacity = '0'; });
+    clearTimeout(r._fadeTimer);
+    r._fadeTimer = setTimeout(() => {
+      apply();
+      requestAnimationFrame(() => regionCards.forEach(c => { c.liftEl.style.opacity = ''; }));
+      setTimeout(() => regionCards.forEach(c => { if (!c.liftEl.style.opacity) c.liftEl.style.transition = ''; }), half + 50);
+    }, half);
+  }
+  function _relayoutRegionAfterGeometry(id) {
+    const r = REGIONS[id];
+    [regionFillEls[id], regionOutlineEls[id]].forEach(el => {
+      if (!el) return;
+      el.style.left = r.left + '%'; el.style.top = r.top + '%';
+      el.style.width = r.width + '%'; el.style.height = r.height + '%';
+    });
+    if (regionState[id]) regionState[id].scrollOffset = 0;
+    const s = sentinelEls[id];
+    if (s) { s._syncing = true; s.el.scrollTop = 0; s.el.scrollLeft = 0; }
+    updateScrollOuters();
+    if (sentinelEls[id]) { updateSentinel(id); updateScrollArrows(id); }
+    layoutRegion(id, null, true);
+    // Cards that just moved between the region's scroll outer and the table
+    // plane (a pile spreading into a fan or folding back) take the region's
+    // slide the way setRegionSlideX gives it: on the outer for cards inside
+    // it, on each card for cards on the plane. Without this a pile folding
+    // while its drawer slides away stays behind where the drawer was.
+    const px = _regionSlideX[id] || 0;
+    Object.values(cards).forEach(c => {
+      if (c.regionId !== id || !c.liftEl || c.cardEl?.classList.contains('dnc3d-dragging')) return;
+      slideEl(c.liftEl, c.liftEl.parentElement === _tiltEl ? px : 0, 0);
+    });
+  }
+
+  function setCardSwipe(on) { _cardSwipeOn = !!on; }
+
   function setTouchMode(touchMode) {
     if (touchMode === _touchMode) return;
     _touchMode = touchMode;
@@ -4539,5 +5001,5 @@ export function createDnc3DEngine(options = {}) {
     });
   }
 
-  return { init, applyTilt, applyTableOpacity, setCurrentDeg, onTiltUpdated, reconcile, openBrowse, closeBrowse, updateBrowseFilter, getCardElements, syncOverlay, animatePileShuffle, setHoverSuppressed, setTouchMode, setAlwaysShowPileCounts, setAlwaysShowGroupIcons, spawnCards, despawnCards, repaintCardFaces };
+  return { init, applyTilt, applyTableOpacity, setCurrentDeg, onTiltUpdated, reconcile, openBrowse, closeBrowse, updateBrowseFilter, getCardElements, syncOverlay, animatePileShuffle, setHoverSuppressed, setTouchMode, setAlwaysShowPileCounts, setAlwaysShowGroupIcons, spawnCards, despawnCards, repaintCardFaces, setRegionSlideX, setRegionGeometry, setCardSwipe };
 }

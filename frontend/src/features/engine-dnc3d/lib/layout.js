@@ -48,8 +48,17 @@ export function createLayout(state, projection, REGIONS) {
   function setScrollOuter(regionId, el) { scrollOuters[regionId] = el; }
   function clearScrollOuters() { Object.keys(scrollOuters).forEach(k => delete scrollOuters[k]); }
 
+  // The scroll outer a region's cards live in: rows and fans only. A pile
+  // that has one (a liveGeometry region, which can turn into a fan in place)
+  // keeps its cards on the table plane like any pile — inside a clipping
+  // outer the stack would flatten.
+  function outerFor(regionId) {
+    const t = REGIONS[regionId]?.type;
+    return (t === 'row' || t === 'fan') ? scrollOuters[regionId] : null;
+  }
+
   function originOf(regionId) {
-    return scrollOuters[regionId] ? regionPx(regionId) : { x: 0, y: 0 };
+    return outerFor(regionId) ? regionPx(regionId) : { x: 0, y: 0 };
   }
 
   function tiltSpacePosOf(card) {
@@ -61,8 +70,8 @@ export function createLayout(state, projection, REGIONS) {
   }
 
   function ensureCardParent(card) {
-    const target = (card.regionId && scrollOuters[card.regionId])
-      ? scrollOuters[card.regionId]
+    const target = (card.regionId && outerFor(card.regionId))
+      ? outerFor(card.regionId)
       : _tiltEl;
     if (card.liftEl.parentElement !== target) target.appendChild(card.liftEl);
   }
@@ -84,17 +93,28 @@ export function createLayout(state, projection, REGIONS) {
   // Inverse of moveCardToTilt — returns card from tiltEl back to its scroll-outer.
   function moveCardFromTilt(card) {
     if (card.liftEl.parentElement !== _tiltEl) return;
-    const target = (card.regionId && scrollOuters[card.regionId])
-      ? scrollOuters[card.regionId]
+    const target = (card.regionId && outerFor(card.regionId))
+      ? outerFor(card.regionId)
       : _tiltEl;
     if (target === _tiltEl) return;
     const o = originOf(card.regionId);
     card.liftEl.style.left = ((parseFloat(card.liftEl.style.left) || 0) - o.x) + 'px';
     card.liftEl.style.top  = ((parseFloat(card.liftEl.style.top)  || 0) - o.y) + 'px';
     target.appendChild(card.liftEl);
+    // A slide the card carried on the table plane (flying into a slid-aside
+    // region) now comes from the outer; keeping it would move the card twice.
+    if (card.liftEl.style.translate) { card.liftEl.style.translate = ''; card.liftEl._slideKey = '0,0'; }
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────────────
+  // Closest a fan packs its cards, as a fraction of the card's width (height,
+  // for a vertical fan). A region can ask for more with `minSpacingFrac` — the
+  // mobile browse fan does, so each card shows enough to recognise and the fan
+  // overflows into a swipeable scroll instead of a stack of slivers.
+  function fanMinSpacingFrac(regionId) {
+    return REGIONS[regionId]?.minSpacingFrac || 0.20;
+  }
+
   function isVertical(regionId) {
     return REGIONS[regionId]?.direction === 'vertical';
   }
@@ -339,7 +359,46 @@ export function createLayout(state, projection, REGIONS) {
     return positions;
   }
 
+  // ── Grid fans ───────────────────────────────────────────────────────────
+  // A fan region with `grid: true` lays its stacks out like a contact sheet:
+  // full cards, side by side, wrapping onto as many rows as needed, centred,
+  // scrolling vertically (give it direction "vertical") when they don't fit.
+  function gridMetrics(regionId) {
+    const rp   = regionPx(regionId);
+    const cw   = cardWidthPx(), ch = cardHeightPx();
+    const n    = regionState[regionId].stackIds.length;
+    const gapX = cw * 0.12, gapY = ch * 0.22;
+    // Breathing room round the cards, less when the region is barely a card
+    // (a collapsed drawer pile shows just its first card, filling the cell).
+    const pad  = Math.max(0, Math.min(Math.min(cw, ch) * 0.2, (rp.w - cw) / 2, (rp.h - ch) / 2));
+    const cols = Math.max(1, Math.floor((rp.w - 2 * pad + gapX) / (cw + gapX)));
+    const rows = Math.max(1, Math.ceil(n / cols));
+    // Left-aligned, not centred: centring would shift every card each time
+    // one leaves or arrives (the row's width changes), not just those after it.
+    const startX = rp.x + pad;
+    const total  = 2 * pad + rows * ch + (rows - 1) * gapY;
+    return { rp, cw, ch, n, gapX, gapY, pad, cols, rows, startX, total };
+  }
+  function gridTotalExtent(regionId) { return gridMetrics(regionId).total; }
+  function layoutGrid(regionId) {
+    const g = gridMetrics(regionId);
+    if (!g.n) return [];
+    const rs = regionState[regionId];
+    rs.scrollOffset = Math.min(Math.max(rs.scrollOffset || 0, 0), Math.max(0, g.total - g.rp.h));
+    const startY = g.rp.y + g.pad - rs.scrollOffset;
+    const lz = regionLayerZ(regionId);
+    const positions = [];
+    // Game order: a spread pile's top card first, in the top-left.
+    regionState[regionId].stackIds.forEach((sid, i) => {
+      const col = i % g.cols, row = Math.floor(i / g.cols);
+      positions.push(...stackPositionsAtAnchor(stacks[sid],
+        g.startX + col * (g.cw + g.gapX), startY + row * (g.ch + g.gapY), i * 100, lz));
+    });
+    return positions;
+  }
+
   function layoutFan(regionId) {
+    if (REGIONS[regionId]?.grid) return layoutGrid(regionId);
     const rp       = regionPx(regionId);
     const stackIds = regionState[regionId].stackIds;
     const n        = stackIds.length;
@@ -349,7 +408,7 @@ export function createLayout(state, projection, REGIONS) {
 
     if (isVertical(regionId)) {
       const midX       = rp.x + (rp.w - cw) / 2;
-      const minSpacing = ch * 0.20;
+      const minSpacing = ch * fanMinSpacingFrac(regionId);
       let startY, spacing;
       if (n * ch <= rp.h) {
         startY  = rp.y;
@@ -379,7 +438,7 @@ export function createLayout(state, projection, REGIONS) {
     const midY        = rp.y + (rp.h - ch) / 2;
     const LEFT_BUFFER = cw * 0.30;
     const availW      = rp.w - LEFT_BUFFER;
-    const minSpacing  = cw * 0.20;
+    const minSpacing  = cw * fanMinSpacingFrac(regionId);
     let startX, spacing;
     if (n * cw <= availW) {
       startX  = rp.x + LEFT_BUFFER;
@@ -722,13 +781,34 @@ export function createLayout(state, projection, REGIONS) {
       return vert ? { insertIdx, lineY: line } : { insertIdx, lineX: line };
     }
 
+    // ── Grid fans: the cell under the pointer; before or after its card by
+    // which half the pointer is in. The bar stands at that card's row.
+    if (REGIONS[regionId].grid) {
+      const g = gridMetrics(regionId);
+      const startY = g.rp.y + g.pad - (regionState[regionId].scrollOffset || 0);
+      const col = Math.min(g.cols - 1, Math.max(0, Math.floor((dragCenterXTilt - g.startX) / (g.cw + g.gapX))));
+      const row = Math.max(0, Math.floor((dragCenterYTilt - startY) / (g.ch + g.gapY)));
+      const cellX = g.startX + col * (g.cw + g.gapX);
+      // p: the gap the pointer is at, in reading order (= stack order), 0..n.
+      let p = row * g.cols + col + (dragCenterXTilt > cellX + g.cw / 2 ? 1 : 0);
+      p = Math.min(Math.max(p, 0), n);
+      const raw = p;
+      const insertIdx = (ownIdx !== -1 && ownIdx < raw) ? raw - 1 : raw;
+      // The bar: before display cell p, or after the last cell.
+      const atEnd = p >= n && n > 0;
+      const cell = atEnd ? n - 1 : p;
+      const sc = cell % g.cols, sr = Math.floor(cell / g.cols);
+      const lineX = g.startX + sc * (g.cw + g.gapX) + (atEnd ? g.cw + g.gapX / 2 : -g.gapX / 2);
+      return { insertIdx, lineX, gridTop: startY + sr * (g.ch + g.gapY) };
+    }
+
     // ── Uniform-spacing path (horizontal fan, vertical fan) ─────────────────────
     let start, spacing, cardDim, regionExtent, regionOrigin;
     if (vert) { // vertical fan
       cardDim       = ch;
       regionExtent  = rp.h;
       regionOrigin  = rp.y;
-      const minSpacing = ch * 0.20;
+      const minSpacing = ch * fanMinSpacingFrac(regionId);
       if (n * ch <= rp.h) {
         start   = rp.y;
         spacing = ch;
@@ -751,7 +831,7 @@ export function createLayout(state, projection, REGIONS) {
       cardDim       = cw;
       regionExtent  = rp.w;
       regionOrigin  = rp.x;
-      const minSpacing = cw * 0.20;
+      const minSpacing = cw * fanMinSpacingFrac(regionId);
       if (n * cw <= availW) {
         start   = rp.x + LEFT_BUFFER;
         spacing = cw;
@@ -812,6 +892,17 @@ export function createLayout(state, projection, REGIONS) {
     const info = computeInsertInfo(regionId, dragCenterXTilt, dragCenterYTilt, excludeStackId);
     if (_indicatorEl.parentElement !== scrollOuter) scrollOuter.appendChild(_indicatorEl);
     _indicatorEl.style.display = 'block';
+    if (info.gridTop !== undefined) {
+      // Grid fan: a card-height bar between two cards of one row.
+      _indicatorEl.style.setProperty('--dnc3d-indicator-fade', 'to bottom');
+      _indicatorEl.style.left      = (info.lineX - rp.x) + 'px';
+      _indicatorEl.style.top       = (info.gridTop - rp.y) + 'px';
+      _indicatorEl.style.width     = (0.3 * dvhPx()) + 'px';
+      _indicatorEl.style.height    = ch + 'px';
+      _indicatorEl.style.transform = 'translateX(-50%)';
+      positionEndMarkers(false);
+      return info.insertIdx;
+    }
     // Keep the line shorter than the region so its rounded caps and the
     // end-fade gradient stay visible instead of being clipped by neighbors.
     // dvh-based so it scales with the table like the other table chrome.
@@ -884,6 +975,9 @@ export function createLayout(state, projection, REGIONS) {
     positions.forEach(pos => {
       const card = cards[pos.cardId];
       if (excludeStackId !== null && card.stackId === excludeStackId) return;
+      // A card in hand stays under the pointer, whatever its region does
+      // meanwhile (e.g. a drawer pile folding as another one spreads).
+      if (card.cardEl?.classList.contains('dnc3d-dragging')) return;
       if (instant) {
         if (card.layoutAnimId) { cancelAnimationFrame(card.layoutAnimId); card.layoutAnimId = null; }
         placeCardAt(card, pos.left, pos.top, pos.rot, pos.zIndex, pos.stackZ || 0);
@@ -900,8 +994,8 @@ export function createLayout(state, projection, REGIONS) {
     setScrollOuter, clearScrollOuters,
     tiltSpacePosOf, ensureCardParent, moveCardToTilt, moveCardFromTilt, moveStackToTilt,
     stackCardOffsets, stackBaseCardIds, stackPositionsAtAnchor,
-    rowTotalExtent,
-    layoutRow, layoutFan, layoutPile, pileSlot,
+    rowTotalExtent, gridTotalExtent,
+    layoutRow, layoutFan, layoutPile, pileSlot, fanMinSpacingFrac,
     placeCardAt, animateCardTo, animateCardArc, applyTokenHostRotation,
     insertStackAtIndex,
     setIndicatorEl, showInsertionIndicator, hideInsertionIndicator,

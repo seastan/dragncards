@@ -3,7 +3,10 @@
 .dnc3d-stage {
   position: absolute;
   inset: 0;
-  perspective: 300vw;
+  /* vmax, not vw: identical on a landscape screen, but on a portrait phone a
+     width-based distance would be so short the tilt turns into a fisheye. Must
+     match PERSP_VW in lib/config.js and cardTransform's perspective(). */
+  perspective: 300vmax;
   perspective-origin: 50% 50%;
   /* clip (not hidden): hidden is a scroll container the browser can scroll
      programmatically (e.g. scroll-into-view when a card near the edge animates),
@@ -742,4 +745,57 @@
 }
 .dnc3d-card-border-glow.dnc3d-card-triggered {
   animation: dnc3d-triggered-glow 0.75s ease-out forwards;
+}
+
+/* ── Mobile UI ──────────────────────────────────────────────────────────────
+   These are sized in vw for a landscape desktop, which on a ~390px-wide phone
+   comes out at 2–6px: labels unreadable, buttons untappable. The mobile layout
+   (functions/mobileLayout.js) gives them fixed px sizes instead. */
+.dnc3d-mobile .dnc3d-region-label {
+  font-size: 11px;
+  left: 1px;
+}
+.dnc3d-mobile .dnc3d-region-count {
+  min-width: 20px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+.dnc3d-mobile .dnc3d-region-icon-btn {
+  width: 28px;
+  height: 28px;
+}
+.dnc3d-mobile .dnc3d-card-ability {
+  width: 26px;
+  height: 26px;
+}
+.dnc3d-mobile .dnc3d-behind-badge {
+  font-size: 14px;
+}
+/* The hidden-piles drawer (MobileHiddenPiles.js) is built from elevated pile
+   regions; it has to hide the table under it, so undo the debug see-through
+   opacity on elevated fills above. */
+.dnc3d-mobile .dnc3d-region-fill.dnc3d-region-elevated {
+  opacity: 1;
+}
+/* No eye / menu buttons on region labels in the mobile UI: piles open their
+   menu on a tap and the drawer has its own buttons. The label normally fades
+   out to make room for the buttons when a region is tapped — keep it. */
+.dnc3d-mobile .dnc3d-region-icons {
+  display: none !important;
+}
+.dnc3d-mobile .dnc3d-region-label {
+  opacity: 1 !important;
+}
+
+/* hideLabel regions (desktop hidden piles drawer): the host draws the name and
+   buttons beside the pile. */
+.dnc3d-region-bare .dnc3d-region-strip,
+.dnc3d-region-count.dnc3d-region-bare {
+  display: none !important;
+}
+
+/* Desktop piles drawer: a pile's spread backdrop fades in with its cards. */
+@keyframes dnc3d-drawer-fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
 }

@@ -5,7 +5,7 @@ import { setActiveCardId, setDropdownMenu, setMouseTopBottom, setMouseXY, setScr
 import store from '../../store';
 import { createDnc3DEngine } from './lib/engine';
 import { playShuffleSound } from './lib/sound';
-import { adaptRegions, gameL10n } from './adapters/regions';
+import { adaptRegions, gameL10n, formatGroupId } from './adapters/regions';
 import { adaptGameState, resolveFaceImage } from './adapters/cards';
 import { buildEngineCallbacks } from './adapters/actions';
 import useProfile from '../../hooks/useProfile';
@@ -26,7 +26,14 @@ import { Dnc3DTokenExtrudeFilter } from './Dnc3DTokenExtrudeFilter';
 import { FadeTextCard } from '../engine/FadeTextCard';
 import { FadeTextPlayer } from '../engine/FadeTextPlayer';
 import { TOKEN_EXTRUDE, TOKEN_EXTRUDE_FILTER_ID } from './lib/config';
+import { useLayout } from '../engine/hooks/useLayout';
 import './Dnc3DTable.css';
+
+// Mobile layouts measure cardSize in 1% of the table area's height (the stage,
+// between the mobile top and bottom bars) rather than of the window's, so a
+// card fits its row — also a fraction of that height — the same on any device,
+// whatever its width. See engine _cardUnitPx.
+const mobileCardUnitPx = (stageEl) => () => (stageEl?.clientHeight || window.innerHeight) / 100;
 
 // CSS `filter` value handed to each token's <img> when the extrusion prototype
 // is on; null when off so the shared Token component renders unchanged.
@@ -84,10 +91,34 @@ export default function Dnc3DTable({
   gameDef,
   language,
   doActionList,
+  // React content drawn inside the table's 3D space (positioned in table px,
+  // free to translateZ), so it shares the table's perspective and depth
+  // ordering — e.g. the mobile hidden-piles drawer, which has to line up with
+  // its elevated pile regions and sit under a card being dragged over it.
+  tiltOverlay = null,
+  // dropBlocked(clientX, clientY): screen areas (a panel drawn over the table)
+  // where a dropped card lands nowhere rather than in a region behind.
+  dropBlocked = null,
+  // { groupId: px } — regions slid sideways with their cards (no re-init);
+  // changes animate over regionSlideMs. Used by the mobile hidden-piles
+  // drawer, whose piles slide in and out with the drawer panel.
+  regionSlideX = null,
+  regionSlideMs = 0,
+  // While cardSwipe is true, a vertical swipe on a card calls
+  // onCardSwipe(dcCardId, 'up' | 'down') instead of picking the card up.
+  cardSwipe = false,
+  onCardSwipe = null,
+  // ...and a sideways drag calls onCardSlide(dcCardId, phase, dx, rect).
+  onCardSlide = null,
+  // Touch quickview: a finger held still on a card calls
+  // onCardQuickview(dcCardIdOrNull, clientX, clientY) as it moves, then null on
+  // release (see the engine's onCardQuickview). Only hosts that pass it get the
+  // hold gesture; elsewhere a held finger behaves as before.
+  onCardQuickview = null,
 }) {
   const dispatch         = useDispatch();
   const browseTopN       = useBrowseTopN();
-  const touchMode        = useSelector(s => !!s?.playerUi?.userSettings?.touchMode);
+  const touchModeSetting = useSelector(s => !!s?.playerUi?.userSettings?.touchMode);
   const alwaysShowPileSizes    = useSelector(s => !!s?.playerUi?.userSettings?.alwaysShowPileSizes);
   const alwaysShowGroupButtons = useSelector(s => !!s?.playerUi?.userSettings?.alwaysShowGroupButtons);
   const touchAction      = useTouchAction();
@@ -100,12 +131,14 @@ export default function Dnc3DTable({
   const pluginId         = useSelector(s => s?.gameUi?.game?.pluginId);
   const altArt           = userProfile?.plugin_settings?.[pluginId]?.altArt;
   const numPlayers       = useSelector(s => s?.gameUi?.game?.numPlayers);
-  const cardSize         = useSelector(s => {
-    const obs = s?.playerUi?.observingPlayerN;
-    return s?.gameUi?.game?.playerData?.[obs]?.layout?.cardSize
-        ?? s?.gameUi?.game?.layout?.cardSize
-        ?? null;
-  });
+  // The layout being rendered (the plugin's mobile layout in mobile UI), so
+  // card size comes from the same place as the regions.
+  const renderedLayout   = useLayout();
+  const cardSize         = renderedLayout?.cardSize ?? null;
+  const isMobileLayout   = !!renderedLayout?.isMobile;
+  // The mobile UI is touch-first whatever the touch-mode setting says: tap
+  // instead of hover, a wider drag deadzone, tap-to-act on cards.
+  const touchMode        = touchModeSetting || isMobileLayout;
   const zoomFactor       = useSelector(s => (s?.playerUi?.userSettings?.zoomPercent ?? 100) / 100);
   const tableBackgroundUrl = useSelector(s => {
     const userBg = s?.playerUi?.userSettings?.backgroundUrl;
@@ -126,6 +159,19 @@ export default function Dnc3DTable({
   const [tokenPortals, setTokenPortals] = useState([]);
 
   const tiltRef         = useRef(null);
+  // Host for tiltOverlay. The engine empties tiltEl on every re-init, so this
+  // element is ours (React's portal target stays valid) and is re-appended
+  // after each init.
+  const overlayHostRef  = useRef(null);
+  if (!overlayHostRef.current && typeof document !== 'undefined') {
+    const host = document.createElement('div');
+    host.className = 'dnc3d-tilt-overlay';
+    Object.assign(host.style, {
+      position: 'absolute', left: '0', top: '0', width: '100%', height: '100%',
+      pointerEvents: 'none', transformStyle: 'preserve-3d',
+    });
+    overlayHostRef.current = host;
+  }
   const engineRef       = useRef(null);
   const idMapRef        = useRef(null);
   // Tracks dcCardIds seen on the previous init so we can detect newly-spawned
@@ -153,6 +199,19 @@ export default function Dnc3DTable({
   const observingPlayerRef = useRef(observingPlayerN);
   const numPlayersRef      = useRef(numPlayers);
   const cardSizeRef           = useRef(cardSize);
+  const isMobileLayoutRef     = useRef(isMobileLayout);
+  const regionSlideXRef       = useRef(regionSlideX);
+  const dropBlockedRef        = useRef(dropBlocked);
+  dropBlockedRef.current      = dropBlocked;
+  regionSlideXRef.current     = regionSlideX;
+  const cardSwipeRef          = useRef(cardSwipe);
+  cardSwipeRef.current        = cardSwipe;
+  const onCardSwipeRef        = useRef(onCardSwipe);
+  onCardSwipeRef.current      = onCardSwipe;
+  const onCardSlideRef        = useRef(onCardSlide);
+  onCardSlideRef.current      = onCardSlide;
+  const onCardQuickviewRef    = useRef(onCardQuickview);
+  onCardQuickviewRef.current  = onCardQuickview;
   const zoomFactorRef         = useRef(zoomFactor);
   const tableBackgroundUrlRef = useRef(tableBackgroundUrl);
   const browseGroupIdRef      = useRef(browseGroupId);
@@ -173,6 +232,7 @@ export default function Dnc3DTable({
   observingPlayerRef.current = observingPlayerN;
   numPlayersRef.current      = numPlayers;
   cardSizeRef.current           = cardSize;
+  isMobileLayoutRef.current     = isMobileLayout;
   zoomFactorRef.current         = zoomFactor;
   tableBackgroundUrlRef.current = tableBackgroundUrl;
   browseGroupIdRef.current      = browseGroupId;
@@ -218,12 +278,15 @@ export default function Dnc3DTable({
       .map(k => {
         const r = regions[k];
         if (r?.visible === false || !r?.groupId) return null;
+        // liveGeometry regions move / resize in place (effect below), so their
+        // geometry isn't part of what forces a rebuild.
+        if (r.liveGeometry) return `${r.groupId}|${r.layerIndex || 0}|live`;
         return `${r.groupId}|${r.type}|${r.layerIndex || 0}|${r.direction || ''}|${r.rotation || 0}|${r.left}|${r.top}|${r.width}|${r.height}`;
       })
       .filter(Boolean)
       .sort()
-      .join(';') + `#${observingPlayerN}#${numPlayers}`;
-  }, [layoutRegions, observingPlayerN, numPlayers]);
+      .join(';') + `#${observingPlayerN}#${numPlayers}#${cardSize}#${isMobileLayout}`;
+  }, [layoutRegions, observingPlayerN, numPlayers, cardSize, isMobileLayout]);
 
   useEffect(() => {
     const tiltEl = tiltRef.current;
@@ -267,6 +330,47 @@ export default function Dnc3DTable({
         playerN:            observingPlayerRef.current,
         cardSize:           cardSizeRef.current,
         zoomFactor:         zoomFactorRef.current,
+        ...(isMobileLayoutRef.current ? { cardUnitPx: mobileCardUnitPx(tiltEl.parentElement), browseMidTable: true } : {}),
+        regionSlideX: regionSlideXRef.current || {},
+        dropBlocked: (x, y) => !!dropBlockedRef.current?.(x, y),
+        cardSwipe: cardSwipeRef.current,
+        ...(onCardQuickviewRef.current ? {
+          onCardQuickview: (engineId, clientX, clientY) => {
+            const dcId = engineId == null ? null : (reverseIdMap.get(engineId) ?? null);
+            onCardQuickviewRef.current?.(dcId, clientX, clientY);
+          },
+        } : {}),
+        onCardSwipe: (engineId, direction) => {
+          const dcId = reverseIdMap.get(engineId);
+          if (dcId != null && onCardSwipeRef.current) onCardSwipeRef.current(dcId, direction);
+        },
+        onCardSlide: (engineId, phase, dx, rect) => {
+          const dcId = reverseIdMap.get(engineId);
+          if (dcId != null && onCardSlideRef.current) onCardSlideRef.current(dcId, phase, dx, rect);
+        },
+        // gameDef.cardFling: a card released mid-swipe runs an action list
+        // instead of dropping (see validate/getGameDefSchema.js for the options).
+        ...(gd?.cardFling ? {
+          flingMinSpeed: gd.cardFling.minSpeed,
+          onCardFling: (engineId, direction, _speed, pointerType) => {
+            const fling = gameDefRef.current?.cardFling;
+            if (!fling) return false;
+            if (fling.touchOnly !== false && pointerType !== 'touch') return false;
+            const listOrId = fling[direction] ?? fling.actionList;
+            if (!listOrId) return false;
+            const list = Array.isArray(listOrId) ? listOrId : gameDefRef.current?.actionLists?.[listOrId];
+            if (!list) return false;
+            const dcId = reverseIdMap.get(engineId);
+            if (dcId == null) return false;
+            const card = gameRef.current?.cardById?.[dcId];
+            const name = card?.sides?.[card?.currentSide]?.name || dcId;
+            doActionListRef.current(
+              [["DEFINE", "$ACTIVE_CARD_ID", dcId], ...list],
+              `Fling ${direction} on ${name}`
+            );
+            return true;
+          },
+        } : {}),
         tableBackgroundUrl: tableBackgroundUrlRef.current,
         touchMode:          touchModeRef.current,
         alwaysShowPileCounts: alwaysShowPileSizesRef.current,
@@ -289,6 +393,23 @@ export default function Dnc3DTable({
           }
           const card = gameRef.current?.cardById?.[dcId];
           console.log('dnc3d card click', card);
+          // Mobile UI: a tap on a pile (deck, discard, a hidden pile) opens a
+          // small popup: view the pile, open its menu, or select its top card
+          // (MobilePileChoice).
+          // Not while the pile is open in Browse: its cards are laid out there
+          // one by one, and a tap on one is for that card.
+          const browsedGroupId = gameRef.current?.playerData?.[store.getState().playerUi?.playerN]?.browseGroup?.id;
+          if (isMobileLayoutRef.current && card && !touchActionRef.current && card.groupId !== browsedGroupId) {
+            const lr = layoutRef.current || {};
+            const isPile = Object.values(lr).some(r => r?.type === 'pile' && r.visible !== false &&
+              formatGroupId(r.groupId, observingPlayerRef.current, numPlayersRef.current) === card.groupId);
+            const group = gameRef.current?.groupById?.[card.groupId];
+            if (isPile && group) {
+              dispatch(setMouseXY({ x: clientX, y: clientY }));
+              dispatch(setDropdownMenu({ type: 'pileChoice', group, title: gameL10n(group.label, gameDefRef.current, languageRef.current) }));
+              return;
+            }
+          }
           const title = card?.sides?.[card?.currentSide]?.name || '';
           // Touch mode: same three-way branch as CardMouseRegion.handleClick in
           // the 2D engine, so the touch bar and default actions behave
@@ -299,11 +420,19 @@ export default function Dnc3DTable({
           // The 2D engine's step 2 relies on hover having made the card active;
           // with no hover on a touchscreen, step 3's own dispatch is what arms it,
           // so the first tap selects and the second acts.
+          // An armed token / card action (touch bar, favourites panel, radial
+          // menu) applies to the clicked card in any mode.
+          if (card && touchActionRef.current) {
+            // Regular (mouse) table: a token goes on with a click on the card's
+            // top half and comes off with its bottom half, like the token
+            // hotkeys. Touch tables keep tap-to-add.
+            const token = touchActionRef.current.actionType === 'token';
+            handleTouchActionRef.current(card, token && !touchModeRef.current
+              ? { increment: store.getState().playerUi?.mouseTopBottom === 'bottom' ? -1 : 1 }
+              : {});
+            return;
+          }
           if (touchModeRef.current && card) {
-            if (touchActionRef.current) {
-              handleTouchActionRef.current(card);
-              return;
-            }
             if (store.getState().playerUi?.activeCardId === dcId) {
               const defaultAction = getDefaultActionRef.current(card);
               if (defaultAction?.actionList) {
@@ -377,6 +506,7 @@ export default function Dnc3DTable({
 
     engine.applyTilt(tiltEl, tiltDegRef.current);
     const cleanup = engine.init(tiltEl, tiltDegRef.current, initData);
+    if (overlayHostRef.current) tiltEl.appendChild(overlayHostRef.current);
 
     if (connected && reverseIdMap) {
       const portals = engine.getCardElements().flatMap(({ id, tokenHostEl, faceW, faceH }) => {
@@ -401,6 +531,10 @@ export default function Dnc3DTable({
       // so without this an active target/arrow would vanish until the next tick.
       if (idMapRef.current && gameRef.current) {
         engine.syncOverlay(gameRef.current, idMapRef.current);
+        // Likewise card state the build doesn't carry — rotation (exhausted
+        // cards), mainly. A re-init without a game change (switching to
+        // another player's board) otherwise drew exhausted cards upright.
+        engine.reconcile(gameRef.current, idMapRef.current);
       }
 
       // Spawn-animate any cards that didn't exist on the previous init.
@@ -434,8 +568,22 @@ export default function Dnc3DTable({
       engine.onTiltUpdated();
     }
     window.addEventListener('resize', handleResize);
+    // The table's own area can change size without the window doing so (the
+    // mobile favourites bar showing or hiding above the bottom bar): lay out
+    // again then too. Skips the initial observation and same-size reports.
+    let lastStageSize = null;
+    const stageEl = tiltEl.parentElement;
+    const resizeObserver = (typeof ResizeObserver !== 'undefined' && stageEl)
+      ? new ResizeObserver(() => {
+          const size = `${stageEl.clientWidth}x${stageEl.clientHeight}`;
+          if (lastStageSize !== null && size !== lastStageSize) handleResize();
+          lastStageSize = size;
+        })
+      : null;
+    resizeObserver?.observe(stageEl);
 
     return () => {
+      resizeObserver?.disconnect();
       // Despawn-animate cards that were removed from cardById before the engine
       // tears down. prevCardIdsRef still holds the old set (updated in the body
       // above, which hasn't run yet). gameRef.current is already the new state.
@@ -548,6 +696,29 @@ export default function Dnc3DTable({
     engine.onTiltUpdated();
   }, [tiltDeg]);
 
+  // ── liveGeometry regions: move / resize without a rebuild ──────────────────
+  const liveGeometryKey = useMemo(() => JSON.stringify(Object.values(layoutRegions || {})
+    .filter(r => r?.liveGeometry && r.visible !== false)
+    .map(r => [r.groupId, r.type, !!r.grid, r.left, r.top, r.width, r.height])), [layoutRegions]);
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine?.setRegionGeometry) return;
+    const live = Object.fromEntries(Object.entries(layoutRegions || {}).filter(([, r]) => r?.liveGeometry));
+    const adapted = adaptRegions(live, observingPlayerN, numPlayers, game?.groupById || {}, gameDef, language);
+    Object.entries(adapted).forEach(([id, r]) => engine.setRegionGeometry(id, r, 260));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveGeometryKey]);
+
+  // ── Slide regions sideways (regionSlideX) ──────────────────────────────────
+  // After the init effect above, so when a render both adds regions and moves
+  // them, they're built at their starting offset and then animated.
+  useEffect(() => { engineRef.current?.setCardSwipe(cardSwipe); }, [cardSwipe]);
+
+  const regionSlideKey = JSON.stringify(regionSlideX || {});
+  useEffect(() => {
+    engineRef.current?.setRegionSlideX(regionSlideX || {}, regionSlideMs);
+  }, [regionSlideKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ── Respond to table opacity changes ───────────────────────────────────────
   useEffect(() => {
     const tiltEl = tiltRef.current;
@@ -562,7 +733,7 @@ export default function Dnc3DTable({
   }, []);
 
   return (
-    <div className="dnc3d-stage">
+    <div className={isMobileLayout ? "dnc3d-stage dnc3d-mobile" : "dnc3d-stage"}>
       {TOKEN_EXTRUDE && <Dnc3DTokenExtrudeFilter />}
       <div className="dnc3d-tilt" ref={tiltRef} />
       {game && <Dnc3DHudChat />}
@@ -605,6 +776,7 @@ export default function Dnc3DTable({
         if (tableButton.visible === false) return null;
         return <TableButton key={id} tableButton={tableButton} />;
       })}
+      {tiltOverlay && overlayHostRef.current && createPortal(tiltOverlay, overlayHostRef.current)}
       {tokenPortals.map(({ dcId, tokenHostEl, aspectRatio }) =>
         createPortal(<CardTokens cardId={dcId} aspectRatio={aspectRatio} />, tokenHostEl, dcId)
       )}

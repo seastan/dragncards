@@ -1,7 +1,7 @@
 import React from "react";
 import { faArrowUp, faArrowDown, faRandom, faChevronRight, faCheck, faExternalLinkAlt } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { ALL_GROUPS_MENU, AllGroupsMenu, DropdownItem, GoBack, ListAllGroupsItem, clampMenuTop, getAllGroupsDestId } from "./DropdownMenuHelpers";
+import { ALL_GROUPS_MENU, AllGroupsMenu, DropdownItem, GoBack, ListAllGroupsItem, clampMenuTop, getAllGroupsDestId, EMBEDDED_MENU_STYLE } from "./DropdownMenuHelpers";
 import "../../css/custom-dropdown.css";
 import { useDispatch, useSelector } from "react-redux";
 import { useGameDefinition } from "./hooks/useGameDefinition";
@@ -23,6 +23,7 @@ import store from "../../store";
 import { Z_INDEX, hasSupportedImageExtension } from "./functions/common";
 
 export const DropdownMenuCard = React.memo(({
+  embedded = false,
   mouseX,
   mouseY,
   menuHeight,
@@ -143,8 +144,9 @@ export const DropdownMenuCard = React.memo(({
   return (
     <div 
       className="dropdown" 
-      style={{ height: menuHeight, zIndex: Z_INDEX.DropdownMenu, top: top, left: left }}>
-        <div className="menu-title">{dropdownMenu.title}</div>
+      style={embedded ? EMBEDDED_MENU_STYLE : { height: menuHeight, zIndex: Z_INDEX.DropdownMenu, top: top, left: left }}>
+        {/* Embedded (the mobile sheet) shows the card / group itself above. */}
+        {!embedded && <div className="menu-title">{dropdownMenu.title}</div>}
 
         {activeMenu === "main" &&
         <div className="menu">

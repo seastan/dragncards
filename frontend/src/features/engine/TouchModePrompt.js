@@ -1,20 +1,27 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
 import Axios from "axios";
 import { useDispatch, useSelector } from "react-redux";
 import { setUserSettings } from "../store/playerUiSlice";
 import { useSiteL10n } from "../../hooks/useSiteL10n";
 import { useIsTouchDevice } from "../../hooks/useIsTouchDevice";
 import { useIsStandalone, isIOS } from "../../hooks/useIsStandalone";
+import { useInstallPrompt } from "../../hooks/useInstallPrompt";
 import { useAuthOptions } from "../../hooks/useAuthOptions";
 import useProfile from "../../hooks/useProfile";
 import { usePlugin } from "./hooks/usePlugin";
 import { Z_INDEX } from "./functions/common";
+import { useMobileUIActive, useMobileUISettings, useSetMobileUI } from "./hooks/useMobileUI";
 
 // Remembering dismissals locally (rather than on the profile) is deliberate: the
 // same account gets used from a phone and a desktop, and "no thanks" only ever
 // means "not on this device". The two steps are remembered separately — someone
 // who wants touch mode but not a home-screen icon shouldn't be asked twice.
 const DISMISS_TOUCH_KEY   = "dragncards_touch_mode_prompt_dismissed";
+const DISMISS_MOBILE_KEY  = "dragncards_mobile_ui_prompt_dismissed";
+
+// Touch mode is retired (the mobile UI and the favourites panel replace it);
+// its old offer stays below, off. Set this to bring it back.
+const OFFER_TOUCH_MODE = false;
 const DISMISS_INSTALL_KEY = "dragncards_install_prompt_dismissed";
 
 const readFlag = (key) => {
@@ -32,7 +39,7 @@ const writeFlag = (key) => {
 };
 
 // Shared chrome for both steps.
-const PromptBanner = ({ icon, title, body, actions }) => (
+const PromptBanner = ({ icon, title, body, actions, bottom = "3dvh" }) => (
   <div
     // Clicks inside must not reach Table's handleTableClick (which clears the
     // active card / dropdown) — harmless here, but it also lets a stray tap near
@@ -41,12 +48,15 @@ const PromptBanner = ({ icon, title, body, actions }) => (
     style={{
       position: "fixed",
       left: "50%",
-      bottom: "3dvh",
+      bottom,
       transform: "translateX(-50%)",
       display: "flex",
       alignItems: "center",
       gap: "1.6dvh",
-      maxWidth: "92vw",
+      // An explicit width: centred with left:50%, a shrink-to-fit box only gets
+      // half the screen, which wrapped the text a word or two per line on a phone.
+      width: "min(92vw, 640px)",
+      boxSizing: "border-box",
       padding: "1.4dvh 1.8dvh",
       borderRadius: "1dvh",
       background: "rgba(22, 22, 28, 0.97)",
@@ -57,7 +67,7 @@ const PromptBanner = ({ icon, title, body, actions }) => (
       userSelect: "none",
     }}>
     <div style={{ fontSize: "2.6dvh", lineHeight: 1, flexShrink: 0 }}>{icon}</div>
-    <div style={{ minWidth: 0 }}>
+    <div style={{ flex: 1, minWidth: 0 }}>
       <div style={{ fontSize: "1.7dvh", fontWeight: 600, marginBottom: "0.2dvh" }}>{title}</div>
       <div style={{ fontSize: "1.4dvh", color: "rgba(255,255,255,0.65)" }}>{body}</div>
     </div>
@@ -80,7 +90,8 @@ const secondaryBtn = { ...btnBase, background: "rgba(255,255,255,0.08)", color: 
 const primaryBtn   = { ...btnBase, background: "#1d4ed8", border: "1px solid #3b82f6" };
 
 // Two pieces of touch onboarding, shown at most once per device each:
-//   1. Touch mode is off on a touchscreen → offer to turn it on.
+//   1. On a touchscreen, offer the mobile UI (v2 when the game has a mobile
+//      layout, else v1 = touch mode; see hooks/useMobileUI).
 //   2. Running in browser chrome rather than from the home screen → point out
 //      that installing reclaims the space the URL bar and toolbar take up.
 // Step 2 is gated on the display-mode check, NOT on "touch mode was just turned
@@ -91,49 +102,55 @@ export const TouchModePrompt = React.memo(() => {
   const siteL10n      = useSiteL10n();
   const isTouchDevice = useIsTouchDevice();
   const isStandalone  = useIsStandalone();
-  const touchMode     = useSelector(state => state?.playerUi?.userSettings?.touchMode);
+  const userSettings  = useSelector(state => state?.playerUi?.userSettings);
+  const touchMode     = userSettings?.touchMode;
   const authOptions   = useAuthOptions();
   const user          = useProfile();
   const plugin        = usePlugin();
+  const { on: mobileUI, hasLayout } = useMobileUISettings();
+  const mobileUIv2    = useMobileUIActive();
+  const setMobileUI   = useSetMobileUI();
+  const [mobileClosed, setMobileClosed] = useState(() => readFlag(DISMISS_MOBILE_KEY));
 
   const [touchClosed, setTouchClosed]     = useState(() => readFlag(DISMISS_TOUCH_KEY));
   const [installClosed, setInstallClosed] = useState(() => readFlag(DISMISS_INSTALL_KEY));
-  // Android/Chrome fires beforeinstallprompt when the app meets its install
-  // criteria, which lets us offer a real one-tap install instead of describing
-  // where the menu item lives. It never fires on iOS Safari (and won't fire here
-  // at all unless a service worker is registered — see index.tsx), so the
-  // written instructions remain the path that always works.
-  const deferredInstall = useRef(null);
-  const [canInstall, setCanInstall] = useState(false);
-
-  useEffect(() => {
-    const onBeforeInstall = (e) => {
-      e.preventDefault();
-      deferredInstall.current = e;
-      setCanInstall(true);
-    };
-    const onInstalled = () => {
-      deferredInstall.current = null;
-      setCanInstall(false);
-      setInstallClosed(true);
-      writeFlag(DISMISS_INSTALL_KEY);
-    };
-    window.addEventListener("beforeinstallprompt", onBeforeInstall);
-    window.addEventListener("appinstalled", onInstalled);
-    return () => {
-      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
-      window.removeEventListener("appinstalled", onInstalled);
-    };
-  }, []);
+  // The browser's one-tap install offer (Android Chrome and the like; never iOS
+  // Safari), caught at startup — it arrives once per page load, usually before
+  // a room is open (hooks/useInstallPrompt). The written instructions remain
+  // the path that always works.
+  const { canInstall, installed, install } = useInstallPrompt();
 
   if (!isTouchDevice) return null;
 
-  // ── Step 1: turn on touch mode ──────────────────────────────────────────────
-  if (!touchMode && !touchClosed) {
+  // ── Step 1: switch to the mobile UI ─────────────────────────────────────────
+  if (hasLayout && !mobileUI && !mobileClosed) {
+    const handleDismiss = () => {
+      setMobileClosed(true);
+      writeFlag(DISMISS_MOBILE_KEY);
+    };
+    const handleEnable = () => {
+      handleDismiss();
+      setMobileUI(true);
+    };
+    return (
+      <PromptBanner
+        icon="📱"
+        title="Turn on Mobile UI?"
+        body="A phone-friendly table built for touch. You can switch back in Preferences."
+        actions={<>
+          <div onClick={handleDismiss} style={secondaryBtn}>{siteL10n("touchModePromptDismiss")}</div>
+          <div onClick={handleEnable} style={primaryBtn}>Switch</div>
+        </>}
+      />
+    );
+  }
+
+  // ── Step 1 (parked): turn on touch mode ─────────────────────────────────────
+  if (OFFER_TOUCH_MODE && !touchMode && !touchClosed) {
     const handleEnable = () => {
       setTouchClosed(true);
       writeFlag(DISMISS_TOUCH_KEY);
-      dispatch(setUserSettings({ touchMode: true }));
+      dispatch(setUserSettings({ ...(userSettings || {}), touchMode: true }));
       // Persist as the user's default for this plugin so it survives a reload.
       // The backend deep-merges, so a partial `ui` object leaves other settings
       // alone. Best-effort: a logged-out user still gets touch mode this session.
@@ -164,25 +181,22 @@ export const TouchModePrompt = React.memo(() => {
   }
 
   // ── Step 2: add to home screen ──────────────────────────────────────────────
-  if (!isStandalone && !installClosed) {
+  if (!isStandalone && !installClosed && !installed) {
     const handleDismiss = () => {
       setInstallClosed(true);
       writeFlag(DISMISS_INSTALL_KEY);
     };
     const handleInstall = async () => {
-      const evt = deferredInstall.current;
-      if (!evt) return;
-      deferredInstall.current = null;
-      setCanInstall(false);
-      evt.prompt();
       // Either outcome closes the banner: accepted installs, dismissed means
       // they've now seen the OS dialog and don't need the hint repeated.
-      await evt.userChoice.catch(() => {});
+      await install();
       handleDismiss();
     };
 
     return (
       <PromptBanner
+        // In the mobile UI, above its favourites and bottom bars.
+        bottom={mobileUIv2 ? "150px" : "3dvh"}
         icon="📲"
         title={siteL10n("addToHomeScreenTitle")}
         body={siteL10n(isIOS() ? "addToHomeScreenBodyIos" : "addToHomeScreenBodyAndroid")}
